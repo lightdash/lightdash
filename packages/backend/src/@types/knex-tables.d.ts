@@ -454,6 +454,10 @@ import {
     ProjectTableName,
 } from '../database/entities/projects';
 import {
+    ProvisionedOrganizationsTable,
+    ProvisionedOrganizationsTableName,
+} from '../database/entities/provisionedOrganizations';
+import {
     PullRequestsTable,
     PullRequestsTableName,
 } from '../database/entities/pullRequests';
@@ -959,6 +963,7 @@ declare module 'knex/types/tables' {
         [OrganizationMembershipCustomRolesTableName]: OrganizationMembershipCustomRolesTable;
         [PasswordResetTableName]: PasswordResetTable;
         [PendingSignupsTableName]: PendingSignupsTable;
+        [ProvisionedOrganizationsTableName]: ProvisionedOrganizationsTable;
         [AuthRateLimitEventsTableName]: AuthRateLimitEventsTable;
         [PasswordLoginTableName]: PasswordLoginTable;
         [CachedExploresTableName]: CachedExploresTable;

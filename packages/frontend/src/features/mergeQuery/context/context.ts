@@ -38,11 +38,16 @@ export type MergeFocus =
     | { kind: 'source'; sourceId: string }
     | { kind: 'join' };
 
+export const DELETED_JOIN_FIELD = false;
+
 /** One part of the join key: the field each source contributes. */
 export type MergeJoinPart = {
     /** The key column's name a saved chart fixed; omitted means the chart's field id. */
     name?: string;
-    fieldIdBySourceId: Record<string, string | null>;
+    fieldIdBySourceId: Record<
+        string,
+        string | null | typeof DELETED_JOIN_FIELD
+    >;
 };
 
 /**
@@ -158,9 +163,23 @@ export type MergeContextValue = {
         sourceId: string,
         metric: AdditionalMetric,
     ) => void;
+    updateSourceAdditionalMetric: (
+        sourceId: string,
+        metric: AdditionalMetric,
+        previousId: string,
+    ) => void;
+    removeSourceAdditionalMetric: (sourceId: string, metricId: string) => void;
     addSourceCustomDimension: (
         sourceId: string,
         customDimension: CustomDimension,
+    ) => void;
+    updateSourceCustomDimension: (
+        sourceId: string,
+        customDimension: CustomDimension,
+    ) => void;
+    removeSourceCustomDimension: (
+        sourceId: string,
+        dimensionId: string,
     ) => void;
     addTableCalculation: (calculation: MergeTableCalculation) => void;
     updateTableCalculation: (

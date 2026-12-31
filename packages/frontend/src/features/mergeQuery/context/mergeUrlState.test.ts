@@ -4,6 +4,7 @@ import {
     MergeJoinType,
 } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
+import { type MergeJoinPart } from './context';
 import {
     parseMergeState,
     serializeMergeState,
@@ -44,6 +45,17 @@ const state: MergeUrlState = {
 describe('merge url state', () => {
     it('round-trips source-addressed editor state', () => {
         expect(parseMergeState(serializeMergeState(state))).toEqual(state);
+    });
+
+    it('round-trips deleted join keys separately from unchosen ones', () => {
+        const joinParts: MergeJoinPart[] = [
+            { fieldIdBySourceId: { a: false, subscriptions: null } },
+            { fieldIdBySourceId: { a: 'orders_status', subscriptions: false } },
+        ];
+        const restored = parseMergeState(
+            serializeMergeState({ ...state, joinParts }),
+        );
+        expect(restored?.joinParts).toEqual(joinParts);
     });
 
     it('round-trips merge-level formulas and their formats', () => {

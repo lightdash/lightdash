@@ -190,6 +190,7 @@ export const MergeQuerySidebar: FC<{
                             {
                                 fieldId,
                                 selectionKey: `${source.id}:${fieldId}`,
+                                mergeSourceId: source.id,
                                 item,
                                 tableLabel: sourceSetup.label,
                                 isDimension:

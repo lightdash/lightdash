@@ -17,6 +17,10 @@ const mocks = vi.hoisted(() => ({
     item: undefined as CustomSqlDimension | AdditionalMetric | undefined,
     dimensions: [] as CustomSqlDimension[],
     isEditing: false,
+    mergeSourceId: undefined as string | undefined,
+    updateSourceAdditionalMetric: vi.fn(),
+    updateDashboardMetric: vi.fn(),
+    dashboardMetricIds: undefined as Set<string> | undefined,
     type: 'sum',
     dispatch: vi.fn(),
     additionalMetrics: [] as AdditionalMetric[],
@@ -33,6 +37,7 @@ vi.mock('../../../features/explorer/store', () => ({
                         isEditing: mocks.isEditing,
                         item: mocks.item,
                         type: mocks.type,
+                        mergeSourceId: mocks.mergeSourceId,
                     },
                 },
             },
@@ -62,7 +67,17 @@ vi.mock('../../common/MantineModal', () => ({
     ),
 }));
 vi.mock('../../../features/mergeQuery/context/useMerge', () => ({
-    useMergeSafe: () => undefined,
+    useMergeSafe: () => ({
+        additionalSources: [
+            {
+                id: 'b',
+                exploreName: 'orders',
+                additionalMetrics: mocks.additionalMetrics,
+                customDimensions: mocks.dimensions,
+            },
+        ],
+        updateSourceAdditionalMetric: mocks.updateSourceAdditionalMetric,
+    }),
 }));
 vi.mock('../../../hooks/useExplore', () => ({
     useExplore: () => ({ data: undefined }),
@@ -71,11 +86,15 @@ vi.mock('../../../hooks/toaster/useToaster', () => ({
     default: () => ({ showToastSuccess: vi.fn(), showToastError: vi.fn() }),
 }));
 vi.mock('../../../hooks/dashboard/useUpdateDashboardCustomMetric', () => ({
-    useUpdateDashboardCustomMetric: () => ({ isLoading: false }),
+    useUpdateDashboardCustomMetric: () => ({
+        isLoading: false,
+        mutate: mocks.updateDashboardMetric,
+    }),
 }));
 vi.mock('../../../providers/Explorer/useIsModalHosted', () => ({
-    useModalHostedDashboard: () => undefined,
-    useModalHostedDashboardMetricIds: () => undefined,
+    useModalHostedDashboard: () =>
+        mocks.dashboardMetricIds ? { uuid: 'dashboard' } : undefined,
+    useModalHostedDashboardMetricIds: () => mocks.dashboardMetricIds,
     useModalHostedRegistryMetricEdited: () => undefined,
 }));
 vi.mock('./hooks/useDataForFiltersProvider', () => ({
@@ -106,9 +125,54 @@ beforeEach(() => {
     mocks.item = dimension;
     mocks.dimensions = [dimension];
     mocks.isEditing = false;
+    mocks.mergeSourceId = undefined;
+    mocks.dashboardMetricIds = undefined;
     mocks.type = MetricType.SUM;
     mocks.dispatch.mockClear();
+    mocks.updateSourceAdditionalMetric.mockClear();
+    mocks.updateDashboardMetric.mockClear();
 });
+
+it.each(['b', undefined])(
+    'saves edits to the owning source (source %s)',
+    async (sourceId) => {
+        mocks.isEditing = true;
+        mocks.mergeSourceId = sourceId;
+        mocks.dashboardMetricIds = new Set(['orders_total']);
+        mocks.item = {
+            name: 'total',
+            uuid: 'total-uuid',
+            label: 'Total',
+            table: 'orders',
+            sql: '${orders.amount}',
+            type: MetricType.SUM,
+        };
+        renderModal();
+        await userEvent.click(
+            screen.getByRole('button', { name: 'Save changes' }),
+        );
+        if (sourceId) {
+            expect(mocks.updateSourceAdditionalMetric).toHaveBeenCalledWith(
+                'b',
+                expect.objectContaining({ uuid: 'total-uuid', name: 'total' }),
+                'orders_total',
+            );
+            expect(mocks.updateDashboardMetric).not.toHaveBeenCalled();
+        } else {
+            expect(mocks.updateDashboardMetric).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    dryRun: true,
+                    metric: expect.objectContaining({ uuid: 'total-uuid' }),
+                }),
+                expect.any(Object),
+            );
+            expect(mocks.updateSourceAdditionalMetric).not.toHaveBeenCalled();
+        }
+        expect(mocks.dispatch).not.toHaveBeenCalledWith(
+            expect.objectContaining({ type: 'edit' }),
+        );
+    },
+);
 
 describe('custom dimension metric formatting', () => {
     it('shows formatting for numeric custom dimensions on creation', async () => {

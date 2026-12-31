@@ -169,6 +169,7 @@ export * from './types/dataTimezonePreview';
 export * from './types/fieldImpact';
 export * from './types/dbt';
 export * from './types/dbtSemanticLayer';
+export * from './types/deprecatedApiUsage';
 export * from './types/downloadFile';
 export * from './types/email';
 export * from './types/errors';

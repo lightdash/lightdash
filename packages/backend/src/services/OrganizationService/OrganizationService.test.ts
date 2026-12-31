@@ -1071,35 +1071,4 @@ describe('organization service', () => {
             expectNothingWritten();
         });
     });
-
-    it('creates an organization with no member for the trusted provisioner', async () => {
-        await expect(
-            organizationService.createOrgWithoutMembersForTrustedProvisioner(
-                { name: 'Acme' },
-                { subject: 'workload-1', adminCount: 2 },
-            ),
-        ).resolves.toEqual(organization);
-
-        expect(userModel.joinOrg).not.toHaveBeenCalled();
-        expect(auditLogSpy).toHaveBeenCalledWith(
-            expect.objectContaining({
-                action: 'organization_created',
-                actor: expect.objectContaining({ uuid: 'unknown' }),
-                resource: expect.objectContaining({
-                    organizationUuid: organization.organizationUuid,
-                    metadata: expect.objectContaining({
-                        basis: 'trusted_provisioner',
-                        provisionerSubject: 'workload-1',
-                        adminCount: 2,
-                    }),
-                }),
-            }),
-        );
-        expect(analyticsMock.track).toHaveBeenCalledWith(
-            expect.objectContaining({
-                event: 'organization.created',
-                anonymousId: expect.any(String),
-            }),
-        );
-    });
 });

@@ -76207,6 +76207,453 @@
                 "type": "object",
                 "description": "Toggle sending on/off. Can only be enabled once fully verified."
             },
+            "RequestMethod": {
+                "enum": [
+                    "CLI",
+                    "CLI_CI",
+                    "WEB_APP",
+                    "SDK",
+                    "GSHEETS_ADDON",
+                    "HEADLESS_BROWSER",
+                    "UNKNOWN",
+                    "BACKEND",
+                    "DESKTOP"
+                ],
+                "type": "string"
+            },
+            "DeprecatedApiUsageClient": {
+                "properties": {
+                    "userAgent": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "clientVersion": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Version the CLI or SDK reported."
+                    },
+                    "requestMethod": {
+                        "$ref": "#/components/schemas/RequestMethod"
+                    }
+                },
+                "required": ["userAgent", "clientVersion", "requestMethod"],
+                "type": "object"
+            },
+            "DeprecatedApiUsageCredential": {
+                "properties": {
+                    "lastSeenAt": {
+                        "type": "string",
+                        "description": "ISO timestamp"
+                    },
+                    "endpointCount": {
+                        "type": "number",
+                        "format": "double",
+                        "description": "Distinct deprecated endpoints called."
+                    },
+                    "previousPeriodCallCount": {
+                        "type": "number",
+                        "format": "double",
+                        "nullable": true,
+                        "description": "Calls in the period before this one; null when that is not kept."
+                    },
+                    "callCount": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "lastClient": {
+                        "$ref": "#/components/schemas/DeprecatedApiUsageClient",
+                        "description": "The client that made the most recent call."
+                    },
+                    "credentialExists": {
+                        "type": "boolean",
+                        "nullable": true,
+                        "description": "False once the token or service account was deleted; null when it cannot be checked."
+                    },
+                    "oauthClientName": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "userEmail": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "userName": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "The person the credential acts as. Null for service accounts and embeds."
+                    },
+                    "label": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Token or service account description."
+                    },
+                    "authType": {
+                        "$ref": "#/components/schemas/AuthType"
+                    },
+                    "credentialId": {
+                        "type": "string",
+                        "description": "Identifies the credential in the other usage endpoints."
+                    }
+                },
+                "required": [
+                    "lastSeenAt",
+                    "endpointCount",
+                    "previousPeriodCallCount",
+                    "callCount",
+                    "lastClient",
+                    "credentialExists",
+                    "oauthClientName",
+                    "userEmail",
+                    "userName",
+                    "label",
+                    "authType",
+                    "credentialId"
+                ],
+                "type": "object"
+            },
+            "KnexPaginatedData_DeprecatedApiUsageCredential-Array_": {
+                "properties": {
+                    "pagination": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/KnexPaginateArgs"
+                            },
+                            {
+                                "properties": {
+                                    "totalResults": {
+                                        "type": "number",
+                                        "format": "double"
+                                    },
+                                    "totalPageCount": {
+                                        "type": "number",
+                                        "format": "double"
+                                    }
+                                },
+                                "required": ["totalResults", "totalPageCount"],
+                                "type": "object"
+                            }
+                        ]
+                    },
+                    "data": {
+                        "items": {
+                            "$ref": "#/components/schemas/DeprecatedApiUsageCredential"
+                        },
+                        "type": "array"
+                    }
+                },
+                "required": ["data"],
+                "type": "object"
+            },
+            "ApiDeprecatedApiUsageCredentialsResponse": {
+                "properties": {
+                    "results": {
+                        "$ref": "#/components/schemas/KnexPaginatedData_DeprecatedApiUsageCredential-Array_"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "DeprecatedApiUsagePeriod": {
+                "type": "number",
+                "enum": [7, 30],
+                "description": "Days of usage a list covers, ending today (UTC)."
+            },
+            "DeprecatedApiUsageSortField": {
+                "type": "string",
+                "enum": ["calls", "lastSeen"]
+            },
+            "DeprecatedApiUsageRemovalStatus": {
+                "type": "string",
+                "enum": ["overdue", "soon", "later"],
+                "description": "How close an endpoint is to its removal date."
+            },
+            "DeprecatedApiUsageEndpoint": {
+                "properties": {
+                    "replacementHint": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "removeOn": {
+                        "type": "string",
+                        "description": "`YYYY-MM-DD`"
+                    },
+                    "deprecatedOn": {
+                        "type": "string",
+                        "description": "`YYYY-MM-DD`"
+                    },
+                    "routePattern": {
+                        "type": "string",
+                        "description": "With `{placeholders}`, e.g. `/api/v1/projects/{projectUuid}/sqlQuery`"
+                    },
+                    "method": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "replacementHint",
+                    "removeOn",
+                    "deprecatedOn",
+                    "routePattern",
+                    "method"
+                ],
+                "type": "object"
+            },
+            "DeprecatedApiUsageCredentialCall": {
+                "properties": {
+                    "lastSeenAt": {
+                        "type": "string",
+                        "description": "ISO timestamp"
+                    },
+                    "previousPeriodCallCount": {
+                        "type": "number",
+                        "format": "double",
+                        "nullable": true,
+                        "description": "Calls in the period before this one; null when that is not kept."
+                    },
+                    "callCount": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "client": {
+                        "$ref": "#/components/schemas/DeprecatedApiUsageClient"
+                    },
+                    "projectName": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Null when there is no project, or it is not in this organization any more."
+                    },
+                    "projectUuid": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "endpoint": {
+                        "$ref": "#/components/schemas/DeprecatedApiUsageEndpoint"
+                    }
+                },
+                "required": [
+                    "lastSeenAt",
+                    "previousPeriodCallCount",
+                    "callCount",
+                    "client",
+                    "projectName",
+                    "projectUuid",
+                    "endpoint"
+                ],
+                "type": "object",
+                "description": "One endpoint a credential called, from one project with one client."
+            },
+            "KnexPaginatedData_DeprecatedApiUsageCredentialCall-Array_": {
+                "properties": {
+                    "pagination": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/KnexPaginateArgs"
+                            },
+                            {
+                                "properties": {
+                                    "totalResults": {
+                                        "type": "number",
+                                        "format": "double"
+                                    },
+                                    "totalPageCount": {
+                                        "type": "number",
+                                        "format": "double"
+                                    }
+                                },
+                                "required": ["totalResults", "totalPageCount"],
+                                "type": "object"
+                            }
+                        ]
+                    },
+                    "data": {
+                        "items": {
+                            "$ref": "#/components/schemas/DeprecatedApiUsageCredentialCall"
+                        },
+                        "type": "array"
+                    }
+                },
+                "required": ["data"],
+                "type": "object"
+            },
+            "ApiDeprecatedApiUsageCredentialCallsResponse": {
+                "properties": {
+                    "results": {
+                        "$ref": "#/components/schemas/KnexPaginatedData_DeprecatedApiUsageCredentialCall-Array_"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "DeprecatedApiUsageFixKind": {
+                "type": "string",
+                "enum": ["cli", "sdk", "script", "builtIn"],
+                "description": "How a caller gets off a deprecated endpoint depends on what makes the call."
+            },
+            "DeprecatedApiUsageCredentialFix": {
+                "properties": {
+                    "endpoints": {
+                        "items": {
+                            "$ref": "#/components/schemas/DeprecatedApiUsageEndpoint"
+                        },
+                        "type": "array"
+                    },
+                    "clients": {
+                        "items": {
+                            "$ref": "#/components/schemas/DeprecatedApiUsageClient"
+                        },
+                        "type": "array",
+                        "description": "The clients of this kind that made the most calls, busiest first."
+                    },
+                    "callCount": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "kind": {
+                        "$ref": "#/components/schemas/DeprecatedApiUsageFixKind"
+                    }
+                },
+                "required": ["endpoints", "clients", "callCount", "kind"],
+                "type": "object",
+                "description": "The calls one credential made with one kind of client."
+            },
+            "ApiDeprecatedApiUsageCredentialFixesResponse": {
+                "properties": {
+                    "results": {
+                        "items": {
+                            "$ref": "#/components/schemas/DeprecatedApiUsageCredentialFix"
+                        },
+                        "type": "array"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "DeprecatedApiUsageFilterOption_DeprecatedApiUsageRemovalStatus_": {
+                "properties": {
+                    "credentialCount": {
+                        "type": "number",
+                        "format": "double",
+                        "description": "Credentials with at least one matching call in the period."
+                    },
+                    "value": {
+                        "$ref": "#/components/schemas/DeprecatedApiUsageRemovalStatus"
+                    }
+                },
+                "required": ["credentialCount", "value"],
+                "type": "object"
+            },
+            "DeprecatedApiUsageFilterOption_AuthType_": {
+                "properties": {
+                    "credentialCount": {
+                        "type": "number",
+                        "format": "double",
+                        "description": "Credentials with at least one matching call in the period."
+                    },
+                    "value": {
+                        "$ref": "#/components/schemas/AuthType"
+                    }
+                },
+                "required": ["credentialCount", "value"],
+                "type": "object"
+            },
+            "DeprecatedApiUsageFilterOption_RequestMethod_": {
+                "properties": {
+                    "credentialCount": {
+                        "type": "number",
+                        "format": "double",
+                        "description": "Credentials with at least one matching call in the period."
+                    },
+                    "value": {
+                        "$ref": "#/components/schemas/RequestMethod"
+                    }
+                },
+                "required": ["credentialCount", "value"],
+                "type": "object"
+            },
+            "DeprecatedApiUsageProjectFilterOption": {
+                "properties": {
+                    "credentialCount": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "projectName": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "projectUuid": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Null for calls outside any project."
+                    }
+                },
+                "required": ["credentialCount", "projectName", "projectUuid"],
+                "type": "object"
+            },
+            "DeprecatedApiUsageFilterOptions": {
+                "properties": {
+                    "projects": {
+                        "items": {
+                            "$ref": "#/components/schemas/DeprecatedApiUsageProjectFilterOption"
+                        },
+                        "type": "array"
+                    },
+                    "requestMethods": {
+                        "items": {
+                            "$ref": "#/components/schemas/DeprecatedApiUsageFilterOption_RequestMethod_"
+                        },
+                        "type": "array"
+                    },
+                    "authTypes": {
+                        "items": {
+                            "$ref": "#/components/schemas/DeprecatedApiUsageFilterOption_AuthType_"
+                        },
+                        "type": "array"
+                    },
+                    "removalStatuses": {
+                        "items": {
+                            "$ref": "#/components/schemas/DeprecatedApiUsageFilterOption_DeprecatedApiUsageRemovalStatus_"
+                        },
+                        "type": "array"
+                    }
+                },
+                "required": [
+                    "projects",
+                    "requestMethods",
+                    "authTypes",
+                    "removalStatuses"
+                ],
+                "type": "object",
+                "description": "The values the usage lists can be filtered by, for one period."
+            },
+            "ApiDeprecatedApiUsageFilterOptionsResponse": {
+                "properties": {
+                    "results": {
+                        "$ref": "#/components/schemas/DeprecatedApiUsageFilterOptions"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
             "ApiPromoteDashboardResponse": {
                 "properties": {
                     "results": {
@@ -80610,6 +81057,11 @@
             },
             "ProvisionedInvitedOrganization": {
                 "properties": {
+                    "replacedOrganizationUuid": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "The organization this call removed."
+                    },
                     "admins": {
                         "items": {
                             "$ref": "#/components/schemas/ProvisionedAdmin"
@@ -80620,7 +81072,11 @@
                         "type": "string"
                     }
                 },
-                "required": ["admins", "organizationUuid"],
+                "required": [
+                    "replacedOrganizationUuid",
+                    "admins",
+                    "organizationUuid"
+                ],
                 "type": "object"
             },
             "ApiSuccess_ProvisionedInvitedOrganization_": {
@@ -80642,6 +81098,10 @@
             },
             "ProvisionInvitedOrganizationRequest": {
                 "properties": {
+                    "replaceUnclaimedOrganizationUuid": {
+                        "type": "string",
+                        "description": "The unclaimed organization the caller confirmed it wants replaced.\nRead only on an instance that takes one organization."
+                    },
                     "adminEmails": {
                         "items": {
                             "type": "string"
@@ -84973,7 +85433,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.561.0",
+        "version": "3.562.0",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"
@@ -123524,6 +123984,359 @@
                         "required": true,
                         "schema": {
                             "$ref": "#/components/schemas/UUID"
+                        }
+                    }
+                ]
+            }
+        },
+        "/api/v1/org/deprecated-api-usage/credentials": {
+            "get": {
+                "operationId": "ListDeprecatedApiUsageCredentials",
+                "responses": {
+                    "200": {
+                        "description": "Ok",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiDeprecatedApiUsageCredentialsResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Lists the credentials that called a deprecated API endpoint in the\nperiod, one page at a time. Organization admins only.",
+                "summary": "List credentials calling deprecated endpoints",
+                "tags": ["Organizations"],
+                "security": [],
+                "parameters": [
+                    {
+                        "description": "days of usage to cover, ending today",
+                        "in": "query",
+                        "name": "periodDays",
+                        "required": false,
+                        "schema": {
+                            "$ref": "#/components/schemas/DeprecatedApiUsagePeriod"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "page",
+                        "required": false,
+                        "schema": {
+                            "format": "double",
+                            "type": "number"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "pageSize",
+                        "required": false,
+                        "schema": {
+                            "format": "double",
+                            "type": "number"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "sortBy",
+                        "required": false,
+                        "schema": {
+                            "$ref": "#/components/schemas/DeprecatedApiUsageSortField"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "sortDirection",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "enum": ["asc", "desc"]
+                        }
+                    },
+                    {
+                        "description": "matches the credential, its owner, the project, the client or the endpoint",
+                        "in": "query",
+                        "name": "search",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "keep calls to endpoints with one of these removal statuses",
+                        "in": "query",
+                        "name": "removalStatuses",
+                        "required": false,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/components/schemas/DeprecatedApiUsageRemovalStatus"
+                            }
+                        }
+                    },
+                    {
+                        "description": "keep calls made with one of these credential types",
+                        "in": "query",
+                        "name": "authTypes",
+                        "required": false,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/components/schemas/AuthType"
+                            }
+                        }
+                    },
+                    {
+                        "description": "keep calls to one of these project uuids; `none` stands for calls outside any project",
+                        "in": "query",
+                        "name": "projects",
+                        "required": false,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    {
+                        "description": "keep calls made by one of these clients",
+                        "in": "query",
+                        "name": "requestMethods",
+                        "required": false,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/components/schemas/RequestMethod"
+                            }
+                        }
+                    }
+                ]
+            }
+        },
+        "/api/v1/org/deprecated-api-usage/credentials/{credentialId}/calls": {
+            "get": {
+                "operationId": "ListDeprecatedApiUsageCredentialCalls",
+                "responses": {
+                    "200": {
+                        "description": "Ok",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiDeprecatedApiUsageCredentialCallsResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Lists the deprecated endpoints one credential called in the period,\none page at a time, busiest first. Organization admins only.",
+                "summary": "List deprecated endpoints a credential calls",
+                "tags": ["Organizations"],
+                "security": [],
+                "parameters": [
+                    {
+                        "description": "the `credentialId` of a listed credential",
+                        "in": "path",
+                        "name": "credentialId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "days of usage to cover, ending today",
+                        "in": "query",
+                        "name": "periodDays",
+                        "required": false,
+                        "schema": {
+                            "$ref": "#/components/schemas/DeprecatedApiUsagePeriod"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "page",
+                        "required": false,
+                        "schema": {
+                            "format": "double",
+                            "type": "number"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "pageSize",
+                        "required": false,
+                        "schema": {
+                            "format": "double",
+                            "type": "number"
+                        }
+                    },
+                    {
+                        "description": "matches the credential, its owner, the project, the client or the endpoint",
+                        "in": "query",
+                        "name": "search",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "keep calls to endpoints with one of these removal statuses",
+                        "in": "query",
+                        "name": "removalStatuses",
+                        "required": false,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/components/schemas/DeprecatedApiUsageRemovalStatus"
+                            }
+                        }
+                    },
+                    {
+                        "description": "keep calls made with one of these credential types",
+                        "in": "query",
+                        "name": "authTypes",
+                        "required": false,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/components/schemas/AuthType"
+                            }
+                        }
+                    },
+                    {
+                        "description": "keep calls to one of these project uuids; `none` stands for calls outside any project",
+                        "in": "query",
+                        "name": "projects",
+                        "required": false,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    {
+                        "description": "keep calls made by one of these clients",
+                        "in": "query",
+                        "name": "requestMethods",
+                        "required": false,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/components/schemas/RequestMethod"
+                            }
+                        }
+                    }
+                ]
+            }
+        },
+        "/api/v1/org/deprecated-api-usage/credentials/{credentialId}/fixes": {
+            "get": {
+                "operationId": "GetDeprecatedApiUsageCredentialFixes",
+                "responses": {
+                    "200": {
+                        "description": "Ok",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiDeprecatedApiUsageCredentialFixesResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Groups everything one credential called in the period by the kind of\nclient that made the calls, since each kind is fixed differently.\nOrganization admins only.",
+                "summary": "Get how to fix a credential's deprecated calls",
+                "tags": ["Organizations"],
+                "security": [],
+                "parameters": [
+                    {
+                        "description": "the `credentialId` of a listed credential",
+                        "in": "path",
+                        "name": "credentialId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "days of usage to cover, ending today",
+                        "in": "query",
+                        "name": "periodDays",
+                        "required": false,
+                        "schema": {
+                            "$ref": "#/components/schemas/DeprecatedApiUsagePeriod"
+                        }
+                    }
+                ]
+            }
+        },
+        "/api/v1/org/deprecated-api-usage/filter-options": {
+            "get": {
+                "operationId": "GetDeprecatedApiUsageFilterOptions",
+                "responses": {
+                    "200": {
+                        "description": "Ok",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiDeprecatedApiUsageFilterOptionsResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Returns the values the usage lists can be filtered by, with how many\ncredentials match each one. Organization admins only.",
+                "summary": "Get deprecated API usage filter options",
+                "tags": ["Organizations"],
+                "security": [],
+                "parameters": [
+                    {
+                        "description": "days of usage to cover, ending today",
+                        "in": "query",
+                        "name": "periodDays",
+                        "required": false,
+                        "schema": {
+                            "$ref": "#/components/schemas/DeprecatedApiUsagePeriod"
                         }
                     }
                 ]

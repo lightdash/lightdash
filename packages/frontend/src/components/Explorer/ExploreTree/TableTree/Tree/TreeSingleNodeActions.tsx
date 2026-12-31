@@ -33,7 +33,6 @@ import { v4 as uuidv4 } from 'uuid';
 import {
     explorerActions,
     selectSavedChart,
-    selectTableName,
     useExplorerDispatch,
     useExplorerSelector,
 } from '../../../../../features/explorer/store';
@@ -50,6 +49,8 @@ import { useRequestRegistryMetricDelete } from '../../../../../providers/Explore
 import useTracking from '../../../../../providers/Tracking/useTracking';
 import { EventName } from '../../../../../types/Events';
 import MantineIcon from '../../../../common/MantineIcon';
+import { useCustomDimensionTarget } from '../../../CustomDimensionModal/useCustomDimensionTarget';
+import { useCustomMetricTarget } from '../../../CustomMetricModal/hooks/useCustomMetricTarget';
 import { getDuplicateCustomMetricName } from '../../../CustomMetricModal/utils';
 import { useCustomMetricSourceId } from '../../CustomMetricSourceContext';
 import { useFieldFilterTarget } from '../../FieldFilterTargetContext';
@@ -86,7 +87,6 @@ const TreeSingleNodeActions: FC<Props> = ({
     const projectUuid = useProjectUuid();
     const cannotAuthorCustomSql = useCannotAuthorCustomSql(projectUuid);
     const savedChart = useExplorerSelector(selectSavedChart);
-    const apiSource = useApiSourceExplore(useExplorerSelector(selectTableName));
     const { user } = useApp();
     const { showToastSuccess } = useToaster();
     const { addFilter } = useFilteredFields();
@@ -94,6 +94,9 @@ const TreeSingleNodeActions: FC<Props> = ({
 
     const dispatch = useExplorerDispatch();
     const customMetricSourceId = useCustomMetricSourceId();
+    const target = useCustomDimensionTarget(customMetricSourceId);
+    const metricTarget = useCustomMetricTarget(customMetricSourceId);
+    const apiSource = useApiSourceExplore(target?.exploreName);
     const filterTarget = useFieldFilterTarget();
     const customDimensionWriteBackError = isCustomDimension(item)
         ? getCustomDimensionWriteBackError(item)
@@ -116,11 +119,11 @@ const TreeSingleNodeActions: FC<Props> = ({
             customMetric,
             newId,
         );
-        dispatch(explorerActions.addAdditionalMetric(newDeepCopyItem));
+        metricTarget?.addMetric(newDeepCopyItem);
     };
     const duplicateCustomDimension = (customDimension: CustomDimension) => {
-        const newDeepCopyItem = JSON.parse(JSON.stringify(customDimension));
-        let newIdSubstring = uuidv4().replace(/-/g, '').substring(0, 16);
+        const newDeepCopyItem = structuredClone(customDimension);
+        const newIdSubstring = uuidv4().replace(/-/g, '').substring(0, 16);
         let currentId = newDeepCopyItem.id;
         const pattern = '_8id9_';
         const patternIndex = currentId.indexOf(pattern);
@@ -133,7 +136,7 @@ const TreeSingleNodeActions: FC<Props> = ({
         }
         newDeepCopyItem.name = 'Copy ' + newDeepCopyItem.name;
         newDeepCopyItem.id = currentId;
-        dispatch(explorerActions.addCustomDimension(newDeepCopyItem));
+        target?.addCustomDimension(newDeepCopyItem);
     };
     return isHovered || isSelected || isOpened ? (
         <Menu
@@ -207,6 +210,7 @@ const TreeSingleNodeActions: FC<Props> = ({
                                     type: item.type,
                                     item,
                                     isEditing: true,
+                                    mergeSourceId: customMetricSourceId,
                                 }),
                             );
                         }}
@@ -298,11 +302,7 @@ const TreeSingleNodeActions: FC<Props> = ({
                                 track({
                                     name: EventName.REMOVE_CUSTOM_METRIC_CLICKED,
                                 });
-                                dispatch(
-                                    explorerActions.removeAdditionalMetric(
-                                        getItemId(item),
-                                    ),
-                                );
+                                metricTarget?.removeMetric(getItemId(item));
                             }}
                         >
                             Delete custom metric
@@ -343,6 +343,8 @@ const TreeSingleNodeActions: FC<Props> = ({
                                                 {
                                                     item,
                                                     isEditing: true,
+                                                    mergeSourceId:
+                                                        customMetricSourceId,
                                                 },
                                             ),
                                         );
@@ -447,10 +449,8 @@ const TreeSingleNodeActions: FC<Props> = ({
                                     e: React.MouseEvent<HTMLButtonElement>,
                                 ) => {
                                     e.stopPropagation();
-                                    dispatch(
-                                        explorerActions.removeCustomDimension(
-                                            getItemId(item),
-                                        ),
+                                    target?.removeCustomDimension(
+                                        getItemId(item),
                                     );
                                 }}
                             >

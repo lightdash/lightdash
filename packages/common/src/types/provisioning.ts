@@ -19,6 +19,11 @@ export type ApiProvisionOrganizationResponse =
 export type ProvisionInvitedOrganizationRequest = {
     organizationName: string;
     adminEmails: string[];
+    /**
+     * The unclaimed organization the caller confirmed it wants replaced.
+     * Read only on an instance that takes one organization.
+     */
+    replaceUnclaimedOrganizationUuid?: string;
 };
 
 export type ProvisionedAdmin = {
@@ -35,6 +40,8 @@ export type ProvisionedAdmin = {
 export type ProvisionedInvitedOrganization = {
     organizationUuid: string;
     admins: ProvisionedAdmin[];
+    /** The organization this call removed. */
+    replacedOrganizationUuid: string | null;
 };
 
 export type ApiProvisionInvitedOrganizationResponse =

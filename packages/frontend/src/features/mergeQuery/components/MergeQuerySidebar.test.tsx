@@ -1,7 +1,12 @@
-import { type Explore, type FilterableField } from '@lightdash/common';
+import {
+    MetricType,
+    type Explore,
+    type FilterableField,
+} from '@lightdash/common';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ReactNode } from 'react';
+import { type SelectedField } from '../../../components/Explorer/ExploreTree/SelectedFieldsSection';
 import { renderWithProviders } from '../../../testing/testUtils';
 import { MergeQuerySidebar } from './MergeQuerySidebar';
 
@@ -9,8 +14,16 @@ const mocks = vi.hoisted(() => ({
     addSourceFilter: vi.fn(),
     addExplorerFilter: vi.fn(),
     setSourceFilters: vi.fn(),
+    selectedFields: vi.fn(),
 }));
 
+const metric = (table: string) => ({
+    name: 'total',
+    label: 'Total',
+    table,
+    sql: '1',
+    type: MetricType.SUM,
+});
 const dateField = { name: 'date', table: 'orders' } as FilterableField;
 
 vi.mock('../../../components/Explorer/ExploreTree', () => ({
@@ -37,6 +50,20 @@ vi.mock(
         ItemDetailProvider: ({ children }: { children: ReactNode }) => children,
     }),
 );
+vi.mock(
+    '../../../components/Explorer/ExploreTree/SelectedFieldsSection',
+    () => ({
+        default: ({ fields }: { fields: SelectedField[] }) => {
+            mocks.selectedFields(
+                fields.map(({ fieldId, mergeSourceId }) => [
+                    fieldId,
+                    mergeSourceId,
+                ]),
+            );
+            return null;
+        },
+    }),
+);
 vi.mock('./MergeSourceTree', () => ({ MergeSourceTree: () => null }));
 vi.mock('../hooks/useMergeSourceFilter', () => ({
     useMergeSourceFilter: () => mocks.addSourceFilter,
@@ -47,7 +74,7 @@ vi.mock('../../explorer/store', () => ({
     useExplorerSelector: (selector: unknown) =>
         selector === undefined
             ? {}
-            : { dimensions: [], metrics: [], filters: {} },
+            : { dimensions: [], metrics: ['orders_total'], filters: {} },
 }));
 vi.mock('../context/useMerge', () => ({
     useMerge: () => ({
@@ -67,15 +94,41 @@ vi.mock('../context/useMerge', () => ({
 }));
 vi.mock('../hooks/useMergeSetup', () => ({
     useMergeSetup: () => ({
-        primaryItemMap: {},
+        primaryItemMap: { orders_total: metric('orders') },
         sourceLabels: ['Orders', 'Payments'],
-        sourceSetups: [],
+        sourceSetups: [
+            {
+                label: 'Payments',
+                additionalSource: {
+                    id: 'b',
+                    exploreName: 'payments',
+                    dimensions: [],
+                    metrics: ['payments_total'],
+                },
+                additionalItemMap: { payments_total: metric('payments') },
+            },
+        ],
         effectiveParts: [],
         sourceNames: { nameByHandle: {}, handleByName: {} },
     }),
 }));
 
 describe('MergeQuerySidebar', () => {
+    it('marks which added source owns each selected field', () => {
+        renderWithProviders(
+            <MergeQuerySidebar
+                primaryExplore={{ name: 'orders' } as Explore}
+                onPrimaryFieldChange={vi.fn()}
+                isChoosingAdditionalExplore={false}
+                setIsChoosingAdditionalExplore={vi.fn()}
+            />,
+        );
+        expect(mocks.selectedFields).toHaveBeenLastCalledWith([
+            ['orders_total', undefined],
+            ['payments_total', 'b'],
+        ]);
+    });
+
     // As on main: the first source's tree filters only the Explorer's own query
     it("filters only the first source from the first source's tree", async () => {
         renderWithProviders(

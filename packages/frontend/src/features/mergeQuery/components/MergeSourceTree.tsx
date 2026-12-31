@@ -52,9 +52,16 @@ export const MergeSourceTree: FC<{
                 ...(source?.dimensions ?? []),
                 ...(source?.metrics ?? []),
             ]),
+            customDimensions: source?.customDimensions ?? [],
+            additionalMetrics: source?.additionalMetrics ?? [],
             selectedDimensions: source?.dimensions ?? [],
         }),
-        [source?.dimensions, source?.metrics],
+        [
+            source?.dimensions,
+            source?.metrics,
+            source?.customDimensions,
+            source?.additionalMetrics,
+        ],
     );
     const addSourceFilter = useMergeSourceFilter();
     const filterTarget = useMemo<FieldFilterTarget>(

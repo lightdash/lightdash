@@ -6,22 +6,27 @@ import {
     InviteEmailsNotSentError,
     InviteLinkPurpose,
     isPublicEmailProviderDomain,
+    LightdashMode,
     MAX_INVITE_LINK_EXPIRATION_DAYS,
     NotFoundError,
+    OrganizationClaimedError,
     OrganizationMemberRole,
     ParameterError,
     TooManyRequestsError,
+    UnclaimedOrganizationExistsError,
     UnexpectedServerError,
     validateOrganizationNameOrThrow,
     validatePassword,
     type InviteLink,
     type LightdashUser,
+    type Organization,
     type ProvisionedAdmin,
     type ProvisionedInvitedOrganization,
     type ProvisionedOrganization,
     type ProvisionInvitedOrganizationRequest,
     type ProvisionOrganizationRequest,
 } from '@lightdash/common';
+import { validate as isUuid } from 'uuid';
 import { LightdashAnalytics } from '../../analytics/LightdashAnalytics';
 import type EmailClient from '../../clients/EmailClient/EmailClient';
 import type {
@@ -34,10 +39,13 @@ import { createUnknownAuthActor } from '../../logging/auditLog';
 import { emitAuthAuditEvent } from '../../logging/authAudit';
 import Logger from '../../logging/logger';
 import type { EmailModel } from '../../models/EmailModel';
-import type { InviteLinkModel } from '../../models/InviteLinkModel';
 import type { ManagedSignInModel } from '../../models/ManagedSignInModel';
 import type { OrganizationAllowedEmailDomainsModel } from '../../models/OrganizationAllowedEmailDomainsModel';
-import type { OrganizationModel } from '../../models/OrganizationModel';
+import type {
+    ProvisionedOrganizationModel,
+    ProvisioningModels,
+    UnclaimedRemoval,
+} from '../../models/ProvisionedOrganizationModel';
 import type { UserModel } from '../../models/UserModel';
 import { hashSignedJwtContent } from '../../utils/jwtContentHash';
 import { BaseService } from '../BaseService';
@@ -69,10 +77,9 @@ type ProvisioningServiceArguments = {
     organizationAllowedEmailDomainsModel: OrganizationAllowedEmailDomainsModel;
     getOrganizationService: () => OrganizationService;
     verifier: OidcTokenVerifier;
-    organizationModel: OrganizationModel;
-    inviteLinkModel: InviteLinkModel;
     emailClient: EmailClient;
     analytics: LightdashAnalytics;
+    provisionedOrganizationModel: ProvisionedOrganizationModel;
 };
 
 type AdminAccount = {
@@ -84,6 +91,17 @@ type CreatedAdmin = { email: string; userUuid: string } & (
     | { status: 'invited'; inviteLink: InviteLink }
     | { status: 'joined' }
 );
+
+type CreatedOrganization = {
+    organization: Organization;
+    createdAdmins: CreatedAdmin[];
+};
+
+type ValidatedInvitedRequest = {
+    organizationName: string;
+    adminEmails: string[];
+    replaceUnclaimedOrganizationUuid: string | null;
+};
 
 type ValidatedRequest = {
     organizationName: string;
@@ -106,13 +124,11 @@ export class ProvisioningService extends BaseService {
 
     private readonly verifier: OidcTokenVerifier;
 
-    private readonly organizationModel: OrganizationModel;
-
-    private readonly inviteLinkModel: InviteLinkModel;
-
     private readonly emailClient: EmailClient;
 
     private readonly analytics: LightdashAnalytics;
+
+    private readonly provisionedOrganizationModel: ProvisionedOrganizationModel;
 
     private rateLimitWindow = { startedAt: 0, requests: 0 };
 
@@ -126,10 +142,9 @@ export class ProvisioningService extends BaseService {
             args.organizationAllowedEmailDomainsModel;
         this.getOrganizationService = args.getOrganizationService;
         this.verifier = args.verifier;
-        this.organizationModel = args.organizationModel;
-        this.inviteLinkModel = args.inviteLinkModel;
         this.emailClient = args.emailClient;
         this.analytics = args.analytics;
+        this.provisionedOrganizationModel = args.provisionedOrganizationModel;
     }
 
     private countRequest(): void {
@@ -331,7 +346,7 @@ export class ProvisioningService extends BaseService {
         request: ProvisionInvitedOrganizationRequest,
         allowedDomains: AuthTrustedProvisionerAdminEmailDomains,
         ownerEmailDomain: string | null,
-    ): ProvisionInvitedOrganizationRequest {
+    ): ValidatedInvitedRequest {
         const organizationName = request.organizationName.trim();
         validateOrganizationNameOrThrow(organizationName);
 
@@ -369,25 +384,155 @@ export class ProvisioningService extends BaseService {
         if (new Set(adminEmails).size !== adminEmails.length) {
             throw new ParameterError('Admin emails must not repeat');
         }
-        return { organizationName, adminEmails };
+        const replaceUnclaimedOrganizationUuid =
+            request.replaceUnclaimedOrganizationUuid?.toLowerCase() ?? null;
+        if (
+            replaceUnclaimedOrganizationUuid !== null &&
+            !isUuid(replaceUnclaimedOrganizationUuid)
+        ) {
+            throw new ParameterError(
+                'The organization to replace is not a valid uuid',
+            );
+        }
+        return {
+            organizationName,
+            adminEmails,
+            replaceUnclaimedOrganizationUuid,
+        };
     }
 
-    private async assertAcceptsAnotherOrganization(): Promise<void> {
-        if (!this.lightdashConfig.allowMultiOrgs) {
-            throw new ForbiddenError(
-                'This instance does not allow more than one organization',
-            );
+    private async assertOrganizationNotClaimed(): Promise<void> {
+        const { kind } =
+            await this.provisionedOrganizationModel.getFirstOrganizationState();
+        if (kind === 'claimed') {
+            throw new OrganizationClaimedError();
         }
     }
 
-    /** Looks every address up before anything is written or replaced. */
-    private async findAdminAccounts(
+    /**
+     * One-organization instances only; the caller holds the first-organization
+     * lock. Returns the uuid of the organization it removed.
+     */
+    private static async makeRoomForFirstOrganization(
+        { provisionedOrganizationModel }: ProvisioningModels,
+        replaceUuid: string | null,
+    ): Promise<string | null> {
+        const state =
+            await provisionedOrganizationModel.getFirstOrganizationState();
+        switch (state.kind) {
+            case 'none':
+                return null;
+            case 'claimed':
+                throw new OrganizationClaimedError();
+            case 'unclaimed': {
+                const { organizationUuid, createdAt } = state;
+                if (replaceUuid !== organizationUuid) {
+                    throw new UnclaimedOrganizationExistsError(
+                        organizationUuid,
+                        createdAt,
+                    );
+                }
+                const removal =
+                    await provisionedOrganizationModel.removeUnclaimed(
+                        organizationUuid,
+                    );
+                switch (removal) {
+                    case 'not_unclaimed':
+                        throw new OrganizationClaimedError();
+                    case 'not_found':
+                        return null;
+                    case 'removed':
+                        return organizationUuid;
+                    default:
+                        return assertUnreachable(removal, 'Unknown removal');
+                }
+            }
+            default:
+                return assertUnreachable(
+                    state,
+                    'Unknown first organization state',
+                );
+        }
+    }
+
+    private auditOrganizationRemoved(
+        organizationUuid: string,
+        subject: string,
+    ): void {
+        emitAuthAuditEvent({
+            actor: createUnknownAuthActor(),
+            action: 'organization_deleted',
+            resourceType: 'Organization',
+            status: 'allowed',
+            organizationUuid,
+            metadata: {
+                basis: 'trusted_provisioner',
+                signupMode: this.lightdashConfig.signupMode,
+                organizationUuid,
+                provisionerSubject: subject,
+            },
+        });
+    }
+
+    /** Writes the organization, its marker and its admins. */
+    private static async createOrganizationWithAdmins(
+        models: ProvisioningModels,
+        {
+            organizationName,
+            adminEmails,
+            subject,
+        }: {
+            organizationName: string;
+            adminEmails: string[];
+            subject: string;
+        },
+    ): Promise<CreatedOrganization> {
+        const accounts = await ProvisioningService.findAdminAccounts(
+            models,
+            adminEmails,
+        );
+
+        const organization = await models.organizationModel.create({
+            name: organizationName,
+        });
+        const { organizationUuid } = organization;
+        await models.provisionedOrganizationModel.record(
+            organizationUuid,
+            subject,
+        );
+        const inviteExpiresAt = new Date(
+            Date.now() + MAX_INVITE_LINK_EXPIRATION_DAYS * MILLISECONDS_PER_DAY,
+        );
+        // Written in one order everywhere, so two calls cannot deadlock.
+        const inEmailOrder = accounts
+            .map((account, position) => ({ account, position }))
+            .sort((a, b) => (a.account.email < b.account.email ? -1 : 1));
+        const written: { admin: CreatedAdmin; position: number }[] = [];
+        for (const { account, position } of inEmailOrder) {
+            // One at a time: they share the transaction's connection.
+            // eslint-disable-next-line no-await-in-loop
+            const admin = await ProvisioningService.createAdmin(models, {
+                account,
+                organizationUuid,
+                inviteExpiresAt,
+            });
+            written.push({ admin, position });
+        }
+        const createdAdmins = written
+            .sort((a, b) => a.position - b.position)
+            .map(({ admin }) => admin);
+        return { organization, createdAdmins };
+    }
+
+    /** Looks every address up before anything new is written. */
+    private static async findAdminAccounts(
+        { userModel }: ProvisioningModels,
         adminEmails: string[],
     ): Promise<AdminAccount[]> {
         const accounts = await Promise.all(
             adminEmails.map(async (email) => ({
                 email,
-                existingUser: await this.userModel.findUserByEmail(email),
+                existingUser: await userModel.findUserByEmail(email),
             })),
         );
         // An account with no organization reads back as null, not undefined.
@@ -403,20 +548,28 @@ export class ProvisioningService extends BaseService {
     }
 
     /** An account that changed after the lookup is a conflict, whatever it threw. */
-    private async resolveAdminAccount({
-        account: { email, existingUser },
-        organizationUuid,
-    }: {
-        account: AdminAccount;
-        organizationUuid: string;
-    }): Promise<InviteeAccount> {
+    private static async resolveAdminAccount(
+        { userModel, provisionedOrganizationModel }: ProvisioningModels,
+        {
+            account: { email, existingUser },
+            organizationUuid,
+        }: {
+            account: AdminAccount;
+            organizationUuid: string;
+        },
+    ): Promise<InviteeAccount> {
         try {
             return await resolveInviteeAccount({
-                userModel: this.userModel,
+                userModel,
                 organizationUuid,
                 email,
                 role: OrganizationMemberRole.ADMIN,
                 existingUser,
+                beforeJoin: (userUuid) =>
+                    provisionedOrganizationModel.recordMember(
+                        organizationUuid,
+                        userUuid,
+                    ),
             });
         } catch (error) {
             if (
@@ -433,90 +586,31 @@ export class ProvisioningService extends BaseService {
         }
     }
 
-    /** Removes the organization and only the pending users this call created. */
-    /** A user row can be committed before its write reports a failure. */
-    private async findUserWrittenFor(
-        { email, existingUser }: AdminAccount,
-        organizationUuid: string,
-    ): Promise<string | null> {
-        const user = await this.userModel.findUserByEmail(email);
-        const isNewInOrganization =
-            user !== undefined &&
-            user.organizationUuid === organizationUuid &&
-            user.userUuid !== existingUser?.userUuid;
-        return isNewInOrganization ? user.userUuid : null;
-    }
-
-    private async removeOrganization(
-        organizationUuid: string,
-        createdUserUuids: string[],
-        interrupted: AdminAccount | null,
-    ): Promise<void> {
-        try {
-            const userUuids = new Set(createdUserUuids);
-            const strandedUserUuid =
-                interrupted === null
-                    ? null
-                    : await this.findUserWrittenFor(
-                          interrupted,
-                          organizationUuid,
-                      );
-            if (strandedUserUuid !== null) userUuids.add(strandedUserUuid);
-            await this.organizationModel.deleteOrgAndUsers(organizationUuid, [
-                ...userUuids,
-            ]);
-        } catch (cause) {
-            Logger.error(
-                `Organization provisioning could not remove organization ${organizationUuid} after a failure`,
-                { cause },
-            );
-            throw new UnexpectedServerError(
-                'The organization could not be removed after a failure',
-            );
-        }
-    }
-
-    private async createAdmin({
-        account,
-        organizationUuid,
-        inviteExpiresAt,
-        subject,
-        createdUserUuids,
-    }: {
-        account: AdminAccount;
-        organizationUuid: string;
-        inviteExpiresAt: Date;
-        subject: string;
-        createdUserUuids: string[];
-    }): Promise<CreatedAdmin> {
+    private static async createAdmin(
+        models: ProvisioningModels,
+        {
+            account,
+            organizationUuid,
+            inviteExpiresAt,
+        }: {
+            account: AdminAccount;
+            organizationUuid: string;
+            inviteExpiresAt: Date;
+        },
+    ): Promise<CreatedAdmin> {
         const { email } = account;
-        const invitee = await this.resolveAdminAccount({
+        const invitee = await ProvisioningService.resolveAdminAccount(models, {
             account,
             organizationUuid,
         });
         const { userUuid } = invitee;
-        const emitUserCreated = (status: ProvisionedAdmin['status']) =>
-            emitAuthAuditEvent({
-                actor: createUnknownAuthActor(email),
-                action: 'user_created',
-                resourceType: 'User',
-                status: 'allowed',
-                organizationUuid,
-                metadata: {
-                    email,
-                    basis: 'trusted_provisioner',
-                    signupMode: this.lightdashConfig.signupMode,
-                    userUuid,
-                    organizationUuid,
-                    provisionerSubject: subject,
-                    membership: status,
-                },
-            });
         switch (invitee.kind) {
             case 'created': {
-                createdUserUuids.push(userUuid);
-                emitUserCreated('invited');
-                const inviteLink = await this.inviteLinkModel.upsert(
+                await models.provisionedOrganizationModel.recordMember(
+                    organizationUuid,
+                    userUuid,
+                );
+                const inviteLink = await models.inviteLinkModel.upsert(
                     createInviteCode(),
                     inviteExpiresAt,
                     organizationUuid,
@@ -524,18 +618,9 @@ export class ProvisioningService extends BaseService {
                     InviteLinkPurpose.Member,
                     null,
                 );
-                this.analytics.track({
-                    event: 'invite_link.created',
-                    anonymousId: LightdashAnalytics.anonymousId,
-                    properties: {
-                        organizationId: organizationUuid,
-                        purpose: InviteLinkPurpose.Member,
-                    },
-                });
                 return { email, userUuid, status: 'invited', inviteLink };
             }
             case 'joined':
-                emitUserCreated('joined');
                 return { email, userUuid, status: 'joined' };
             case 'member':
                 throw new AlreadyExistsError(
@@ -544,6 +629,71 @@ export class ProvisioningService extends BaseService {
             default:
                 return assertUnreachable(invitee, 'Unknown invitee account');
         }
+    }
+
+    /** Only for what has committed: a rolled-back call records nothing. */
+    private recordCreatedOrganization(
+        { organization, createdAdmins }: CreatedOrganization,
+        subject: string,
+    ): void {
+        const { organizationUuid } = organization;
+        const provisioned = {
+            basis: 'trusted_provisioner' as const,
+            signupMode: this.lightdashConfig.signupMode,
+        };
+        emitAuthAuditEvent({
+            actor: createUnknownAuthActor(),
+            action: 'organization_created',
+            resourceType: 'Organization',
+            status: 'allowed',
+            organizationUuid,
+            metadata: {
+                ...provisioned,
+                organizationUuid,
+                provisionerSubject: subject,
+                adminCount: createdAdmins.length,
+            },
+        });
+        this.analytics.track({
+            event: 'organization.created',
+            anonymousId: LightdashAnalytics.anonymousId,
+            properties: {
+                type:
+                    this.lightdashConfig.mode === LightdashMode.CLOUD_BETA
+                        ? 'cloud'
+                        : 'self-hosted',
+                organizationId: organizationUuid,
+                organizationName: organization.name,
+                onboardingFlow: 'new',
+            },
+        });
+        createdAdmins.forEach(({ email, userUuid, status }) => {
+            emitAuthAuditEvent({
+                actor: createUnknownAuthActor(email),
+                action: 'user_created',
+                resourceType: 'User',
+                status: 'allowed',
+                organizationUuid,
+                metadata: {
+                    email,
+                    ...provisioned,
+                    userUuid,
+                    organizationUuid,
+                    provisionerSubject: subject,
+                    membership: status,
+                },
+            });
+            if (status === 'invited') {
+                this.analytics.track({
+                    event: 'invite_link.created',
+                    anonymousId: LightdashAnalytics.anonymousId,
+                    properties: {
+                        organizationId: organizationUuid,
+                        purpose: InviteLinkPurpose.Member,
+                    },
+                });
+            }
+        });
     }
 
     private async sendAdminInvite(
@@ -593,6 +743,131 @@ export class ProvisioningService extends BaseService {
         }
     }
 
+    /**
+     * Throws once the organization is gone. A mail server can deliver and still
+     * report a failure, so one that somebody entered is kept.
+     */
+    private async removeUnreachedOrganization(
+        organizationUuid: string,
+        subject: string,
+    ): Promise<void> {
+        let removal: UnclaimedRemoval;
+        try {
+            removal =
+                await this.provisionedOrganizationModel.removeUnclaimed(
+                    organizationUuid,
+                );
+        } catch (cause) {
+            Logger.error(
+                `Organization provisioning could not remove organization ${organizationUuid} after a failure`,
+                { cause },
+            );
+            throw new UnexpectedServerError(
+                'The organization could not be removed after a failure',
+            );
+        }
+        switch (removal) {
+            case 'removed':
+                this.auditOrganizationRemoved(organizationUuid, subject);
+                Logger.warn(
+                    `Organization provisioning removed organization ${organizationUuid}: no invite email could be sent`,
+                );
+                throw new InviteEmailsNotSentError();
+            case 'not_found':
+                Logger.warn(
+                    `Organization provisioning found organization ${organizationUuid} already gone: no invite email could be sent`,
+                );
+                throw new InviteEmailsNotSentError();
+            case 'not_unclaimed':
+                Logger.warn(
+                    `Organization provisioning kept organization ${organizationUuid}: invite emails reported failure, but it is in use`,
+                );
+                return;
+            default:
+                assertUnreachable(removal, 'Unknown removal');
+        }
+    }
+
+    private async provisionAndInvite({
+        organizationName,
+        adminEmails,
+        replaceUnclaimedOrganizationUuid,
+        subject,
+    }: ValidatedInvitedRequest & {
+        subject: string;
+    }): Promise<ProvisionedInvitedOrganization> {
+        // One transaction: a failed call leaves the instance as it was.
+        const { replacedOrganizationUuid, ...created } =
+            await this.provisionedOrganizationModel.inTransaction(
+                async (models) => {
+                    const replaced = this.lightdashConfig.allowMultiOrgs
+                        ? null
+                        : await ProvisioningService.makeRoomForFirstOrganization(
+                              models,
+                              replaceUnclaimedOrganizationUuid,
+                          );
+                    return {
+                        ...(await ProvisioningService.createOrganizationWithAdmins(
+                            models,
+                            { organizationName, adminEmails, subject },
+                        )),
+                        replacedOrganizationUuid: replaced,
+                    };
+                },
+            );
+        const { organizationUuid } = created.organization;
+        // Committed by now, so a failure to record it must not fail the call.
+        try {
+            if (replacedOrganizationUuid !== null) {
+                this.auditOrganizationRemoved(
+                    replacedOrganizationUuid,
+                    subject,
+                );
+            }
+            this.recordCreatedOrganization(created, subject);
+        } catch (cause) {
+            Logger.error(
+                `Organization provisioning could not record organization ${organizationUuid}`,
+                { cause },
+            );
+        }
+
+        const admins = await Promise.all(
+            created.createdAdmins.map((admin) =>
+                this.sendAdminInvite(admin, organizationName),
+            ),
+        );
+        // The organization is kept only if at least one admin was reached.
+        if (
+            admins.every(
+                ({ status, inviteEmailSent }) =>
+                    status === 'invited' && !inviteEmailSent,
+            )
+        ) {
+            if (replacedOrganizationUuid === null) {
+                await this.removeUnreachedOrganization(
+                    organizationUuid,
+                    subject,
+                );
+            } else {
+                // The replaced one cannot come back, and none is worse.
+                Logger.warn(
+                    `Organization provisioning kept organization ${organizationUuid}: no invite email could be sent, but it replaced another`,
+                );
+            }
+        }
+
+        Logger.info(
+            `Organization ${organizationUuid} provisioned by trusted identity ${subject}`,
+            {
+                organizationUuid,
+                adminUserUuids: admins.map((admin) => admin.userUuid),
+                provisionerSubject: subject,
+            },
+        );
+        return { organizationUuid, admins, replacedOrganizationUuid };
+    }
+
     async provisionInvitedOrganization(
         idToken: string | null,
         request: ProvisionInvitedOrganizationRequest,
@@ -609,85 +884,29 @@ export class ProvisioningService extends BaseService {
             idToken,
             config,
         );
-        const { organizationName, adminEmails } =
-            ProvisioningService.validateInvitedRequest(
-                request,
-                config.adminEmailDomains,
-                config.ownerEmailDomain,
-            );
-        await this.assertAcceptsAnotherOrganization();
+        // Only an authenticated caller learns that an organization is in use.
+        if (!this.lightdashConfig.allowMultiOrgs) {
+            await this.assertOrganizationNotClaimed();
+        }
+        const validated = ProvisioningService.validateInvitedRequest(
+            request,
+            config.adminEmailDomains,
+            config.ownerEmailDomain,
+        );
         if (!this.emailClient.canSendEmail()) {
             throw new ForbiddenError(
                 'This instance cannot send email, so admins cannot be invited',
             );
         }
         await this.claimToken(idToken, expiresAt);
-        const accounts = await this.findAdminAccounts(adminEmails);
 
-        const { organizationUuid } =
-            await this.getOrganizationService().createOrgWithoutMembersForTrustedProvisioner(
-                { name: organizationName },
-                { subject, adminCount: accounts.length },
-            );
-        const createdUserUuids: string[] = [];
-        const createdAdmins: CreatedAdmin[] = [];
-        const inviteExpiresAt = new Date(
-            Date.now() + MAX_INVITE_LINK_EXPIRATION_DAYS * MILLISECONDS_PER_DAY,
-        );
-        try {
-            for (const account of accounts) {
-                // One at a time, so clean-up never races a write still in flight.
-                createdAdmins.push(
-                    // eslint-disable-next-line no-await-in-loop
-                    await this.createAdmin({
-                        account,
-                        organizationUuid,
-                        inviteExpiresAt,
-                        subject,
-                        createdUserUuids,
-                    }),
-                );
-            }
-        } catch (error) {
-            await this.removeOrganization(
-                organizationUuid,
-                createdUserUuids,
-                accounts[createdAdmins.length],
-            );
-            throw error;
-        }
-
-        const admins = await Promise.all(
-            createdAdmins.map((admin) =>
-                this.sendAdminInvite(admin, organizationName),
-            ),
-        );
-        // The organization is kept only if at least one admin was reached.
-        if (
-            admins.every(
-                ({ status, inviteEmailSent }) =>
-                    status === 'invited' && !inviteEmailSent,
-            )
-        ) {
-            Logger.warn(
-                `Organization provisioning removed organization ${organizationUuid}: no invite email could be sent`,
-            );
-            await this.removeOrganization(
-                organizationUuid,
-                createdUserUuids,
-                null,
-            );
-            throw new InviteEmailsNotSentError();
-        }
-
-        Logger.info(
-            `Organization ${organizationUuid} provisioned by trusted identity ${subject}`,
-            {
-                organizationUuid,
-                adminUserUuids: admins.map((admin) => admin.userUuid),
-                provisionerSubject: subject,
-            },
-        );
-        return { organizationUuid, admins };
+        const provision = () =>
+            this.provisionAndInvite({ ...validated, subject });
+        // Held until the emails are settled, so no other call replaces this one.
+        return this.lightdashConfig.allowMultiOrgs
+            ? provision()
+            : this.provisionedOrganizationModel.withFirstOrganizationLock(
+                  provision,
+              );
     }
 }

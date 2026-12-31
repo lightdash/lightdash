@@ -65,6 +65,7 @@ export type SelectedField = {
     fieldId: string;
     /** Distinguishes the same field selected in both merge sources. */
     selectionKey?: string;
+    mergeSourceId?: string;
     item: NodeItem;
     tableLabel: string | null;
     isDimension: boolean;
@@ -165,7 +166,10 @@ const SelectedFieldRow: FC<RowProps> = memo(({ row, source, onDeselect }) => {
     );
 
     // Registry metrics stay frozen here too; the badge marks provenance
-    const dashboardMetricIds = useModalHostedDashboardMetricIds();
+    const hostDashboardMetricIds = useModalHostedDashboardMetricIds();
+    const dashboardMetricIds = row.mergeSourceId
+        ? undefined
+        : hostDashboardMetricIds;
     const isRegistryMetric =
         isAdditionalMetric(item) &&
         (dashboardMetricIds?.has(getItemId(item)) ?? false);
@@ -193,6 +197,7 @@ const SelectedFieldRow: FC<RowProps> = memo(({ row, source, onDeselect }) => {
         useCustomMetricDelete({
             item,
             fieldId,
+            mergeSourceId: row.mergeSourceId,
             isHover: isHover && !isRegistryMetric,
         });
     const showDeleteAction = !hideActions && canShowDeleteAction;

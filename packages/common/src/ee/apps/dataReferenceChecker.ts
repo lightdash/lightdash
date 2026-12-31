@@ -25,6 +25,8 @@ import {
 export type DataAppExploreFields = {
     dimensionIds: Set<string>;
     metricIds: Set<string>;
+    /** Base and joined table names; null when the source omits some. */
+    tables: Set<string> | null;
     /** Table that prefixes the explore's field ids; null when unknown. */
     baseTable: string | null;
 };
@@ -56,6 +58,7 @@ export const buildDataAppExploreIndexFromExplores = (
             metricIds: new Set(
                 Object.keys(getMetricsMapFromTables(explore.tables)),
             ),
+            tables: new Set(Object.keys(explore.tables)),
             baseTable: explore.baseTable,
         });
     }
@@ -67,7 +70,9 @@ const asRecord = (value: unknown): Record<string, unknown> | null =>
         ? (value as Record<string, unknown>)
         : null;
 
-type ModelFields = DataAppExploreFields & { joins: string[] };
+type ModelFields = Omit<DataAppExploreFields, 'tables'> & {
+    joins: string[];
+};
 
 const collectModelEntry = (
     modelRaw: unknown,
@@ -165,7 +170,13 @@ export const buildDataAppExploreIndexFromModelFiles = (
                 for (const id of joined.metricIds) metricIds.add(id);
             }
         }
-        map.set(name, { dimensionIds, metricIds, baseTable: fields.baseTable });
+        map.set(name, {
+            dimensionIds,
+            metricIds,
+            // Model files leave out hidden joins and renamed base tables.
+            tables: null,
+            baseTable: fields.baseTable,
+        });
     }
     return { explores: map };
 };
@@ -259,6 +270,42 @@ type FieldScope = {
     explore: string;
     fields: DataAppExploreFields;
     localFields: Set<string>;
+    localMetricTables: Set<string> | null;
+};
+
+/** Tables that inline metrics are defined on; null when not fully known. */
+const getLocalMetricTables = (
+    ref: ExtractedQueryReference,
+): Set<string> | null =>
+    ref.customSql && !ref.unresolved.includes('customSql')
+        ? new Set(ref.customSql.additionalMetrics.map(({ table }) => table))
+        : null;
+
+/**
+ * `table.name` naming an inline metric on a table of the explore. Local
+ * fields are stored by bare name, so name and table are matched separately;
+ * tables that are not known (null) are not checked.
+ */
+const isInlineMetricOnTable = (
+    localFields: Set<string>,
+    localMetricTables: Set<string> | null,
+    exploreTables: Set<string> | null,
+    rawRef: string,
+    role: FieldRole,
+): boolean => {
+    const dot = rawRef.indexOf('.');
+    const table = rawRef.slice(0, dot);
+    const name = rawRef.slice(dot + 1);
+    return (
+        dot !== -1 &&
+        // A dotted name is not sent as the id the backend registers.
+        !name.includes('.') &&
+        role !== 'dimension' &&
+        role !== 'dimensionFilter' &&
+        localFields.has(name) &&
+        (localMetricTables?.has(table) ?? true) &&
+        (exploreTables?.has(table) ?? true)
+    );
 };
 
 class DataAppReferenceChecker {
@@ -268,14 +315,21 @@ class DataAppReferenceChecker {
 
     private readonly allMetricIds = new Set<string>();
 
+    /** Tables of every explore; null when any explore's are unknown. */
+    private readonly allTables: Set<string> | null;
+
     private readonly errors: DataAppValidationError[] = [];
 
     constructor(index: DataAppExploreIndex) {
         this.index = index;
+        let allTables: Set<string> | null = new Set();
         for (const fields of index.explores.values()) {
+            if (fields.tables === null) allTables = null;
+            for (const table of fields.tables ?? []) allTables?.add(table);
             for (const id of fields.dimensionIds) this.allDimensionIds.add(id);
             for (const id of fields.metricIds) this.allMetricIds.add(id);
         }
+        this.allTables = allTables;
     }
 
     check(references: ExtractedDataReference[]): DataAppValidationError[] {
@@ -316,6 +370,7 @@ class DataAppReferenceChecker {
             explore: ref.explore,
             fields,
             localFields: new Set(ref.localFields),
+            localMetricTables: getLocalMetricTables(ref),
         };
         for (const dim of ref.dimensions) {
             this.checkFieldRef(scope, dim, 'dimension', ref.location);
@@ -375,6 +430,13 @@ class DataAppReferenceChecker {
             );
             const fieldExists =
                 isLocalField ||
+                isInlineMetricOnTable(
+                    scope.localFields,
+                    scope.localMetricTables,
+                    scope.fields.tables,
+                    sortField,
+                    'sort',
+                ) ||
                 scope.fields.dimensionIds.has(id) ||
                 scope.fields.metricIds.has(id);
 
@@ -401,7 +463,18 @@ class DataAppReferenceChecker {
             scope.fields.baseTable,
             rawRef,
         );
-        if (DataAppReferenceChecker.isLocalField(scope, rawRef, id)) return;
+        if (
+            DataAppReferenceChecker.isLocalField(scope, rawRef, id) ||
+            isInlineMetricOnTable(
+                scope.localFields,
+                scope.localMetricTables,
+                scope.fields.tables,
+                rawRef,
+                role,
+            )
+        ) {
+            return;
+        }
         const isDimension = scope.fields.dimensionIds.has(id);
         const isMetric = scope.fields.metricIds.has(id);
         if (
@@ -460,6 +533,7 @@ class DataAppReferenceChecker {
     private checkUnscopedQueryRefs(ref: ExtractedQueryReference): void {
         if (ref.unresolved.includes('localFields')) return;
         const localFields = new Set(ref.localFields);
+        const localMetricTables = getLocalMetricTables(ref);
         const parts: [string[], FieldRole][] = [
             [ref.dimensions, 'dimension'],
             [ref.metrics, 'metric'],
@@ -469,7 +543,17 @@ class DataAppReferenceChecker {
         ];
         for (const [refs, role] of parts) {
             for (const rawRef of refs) {
-                if (rawRef.includes('.') && !localFields.has(rawRef)) {
+                if (
+                    rawRef.includes('.') &&
+                    !localFields.has(rawRef) &&
+                    !isInlineMetricOnTable(
+                        localFields,
+                        localMetricTables,
+                        this.allTables,
+                        rawRef,
+                        role,
+                    )
+                ) {
                     const id = rawRef.replace('.', '_');
                     if (
                         !localFields.has(id) &&

@@ -5,6 +5,7 @@ import {
     NOTIFICATION_SETTINGS_PATH,
 } from '@lightdash/common';
 import {
+    IconApiOff,
     IconApps,
     IconBell,
     IconBolt,
@@ -300,6 +301,17 @@ export const useSettingsNavigation = (
                 to: '/generalSettings/limits',
                 icon: IconGauge,
                 keywords: ['rows', 'query', 'cells', 'export'],
+                children: [],
+                exact: true,
+            });
+        }
+
+        if (ability?.can('manage', 'Organization')) {
+            organizationItems.push({
+                label: 'Deprecated API usage',
+                to: '/generalSettings/deprecatedApiUsage',
+                icon: IconApiOff,
+                keywords: ['api', 'endpoints', 'deprecation', 'tokens'],
                 children: [],
                 exact: true,
             });

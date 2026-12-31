@@ -45,13 +45,23 @@ const VirtualSectionHeaderComponent: FC<VirtualSectionHeaderProps> = ({
     const dispatch = useExplorerDispatch();
 
     // Get all custom metrics and dimensions for write-back
-    const additionalMetrics = useExplorerSelector(selectAdditionalMetrics);
-    const allCustomDimensions = useExplorerSelector(selectCustomDimensions);
+    const explorerAdditionalMetrics = useExplorerSelector(
+        selectAdditionalMetrics,
+    );
+    const explorerCustomDimensions = useExplorerSelector(
+        selectCustomDimensions,
+    );
     const explorerTableName = useExplorerSelector(selectTableName);
     const mergeSourceId = useCustomMetricSourceId();
     const mergeSource = useMergeSafe()?.additionalSources.find(
         ({ id }) => id === mergeSourceId,
     );
+    const additionalMetrics = mergeSourceId
+        ? mergeSource?.additionalMetrics
+        : explorerAdditionalMetrics;
+    const allCustomDimensions = mergeSourceId
+        ? mergeSource?.customDimensions
+        : explorerCustomDimensions;
     // This button adds custom SQL dimensions, which only a live source
     // whose API runs them can take; bins run on Reports sources too
     const isCustomDimensionRefused = useIsNotNativeOnLiveSource(

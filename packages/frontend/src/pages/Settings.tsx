@@ -57,6 +57,7 @@ import AllowedDomainsPanel from '../components/UserSettings/AllowedDomainsPanel'
 import AppearanceSettingsPanel from '../components/UserSettings/AppearanceSettingsPanel';
 import DefaultProjectPanel from '../components/UserSettings/DefaultProjectPanel';
 import { DeleteOrganizationPanel } from '../components/UserSettings/DeleteOrganizationPanel';
+import DeprecatedApiUsagePanel from '../components/UserSettings/DeprecatedApiUsagePanel';
 import EmailWhitelabelPanel from '../components/UserSettings/EmailWhitelabel/EmailWhitelabelPanel';
 import ExportingPanel from '../components/UserSettings/ExportingPanel';
 import GithubSettingsPanel from '../components/UserSettings/GithubSettingsPanel';
@@ -539,6 +540,19 @@ const Settings: FC = () => {
                         description="Set organization-wide query and export limits."
                     >
                         <LimitsPanel />
+                    </SettingsPage>
+                ),
+            });
+        }
+        if (user?.ability.can('manage', 'Organization')) {
+            allowedRoutes.push({
+                path: '/deprecatedApiUsage',
+                element: (
+                    <SettingsPage
+                        title="Deprecated API usage"
+                        description="Credentials that still call deprecated API endpoints, and how to move each one off them."
+                    >
+                        <DeprecatedApiUsagePanel />
                     </SettingsPage>
                 ),
             });

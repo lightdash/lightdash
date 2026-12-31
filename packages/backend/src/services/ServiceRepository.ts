@@ -59,6 +59,7 @@ import { ContentVerificationService } from './ContentVerificationService';
 import { CsvService } from './CsvService/CsvService';
 import { DashboardService } from './DashboardService/DashboardService';
 import { DeployService } from './DeployService';
+import { DeprecatedApiUsageService } from './DeprecatedApiUsageService/DeprecatedApiUsageService';
 import { DirectAccessFeatureGate } from './DirectAccess/DirectAccessFeatureGate';
 import { DirectAccessService } from './DirectAccess/DirectAccessService';
 import { DocumentService } from './DocumentService/DocumentService';
@@ -223,6 +224,7 @@ interface ServiceManifest {
     contentVerificationService: ContentVerificationService;
     coderService: CoderService;
     contentAsCodeWritebackService: ContentAsCodeWritebackService;
+    deprecatedApiUsageService: DeprecatedApiUsageService;
     featureFlagService: FeatureFlagService;
     funnelService: FunnelService;
     spotlightService: SpotlightService;
@@ -851,10 +853,10 @@ export class ServiceRepository
                         this.models.getOrganizationAllowedEmailDomainsModel(),
                     getOrganizationService: () => this.getOrganizationService(),
                     verifier: new OidcTokenVerifier(),
-                    organizationModel: this.models.getOrganizationModel(),
-                    inviteLinkModel: this.models.getInviteLinkModel(),
                     emailClient: this.clients.getEmailClient(),
                     analytics: this.context.lightdashAnalytics,
+                    provisionedOrganizationModel:
+                        this.models.getProvisionedOrganizationModel(),
                 }),
         );
     }
@@ -2258,6 +2260,17 @@ export class ServiceRepository
                     savedChartModel: this.models.getSavedChartModel(),
                     dashboardModel: this.models.getDashboardModel(),
                     appModel: this.models.getAppModel(),
+                }),
+        );
+    }
+
+    public getDeprecatedApiUsageService(): DeprecatedApiUsageService {
+        return this.getService(
+            'deprecatedApiUsageService',
+            () =>
+                new DeprecatedApiUsageService({
+                    deprecatedRouteUsageModel:
+                        this.models.getDeprecatedRouteUsageModel(),
                 }),
         );
     }

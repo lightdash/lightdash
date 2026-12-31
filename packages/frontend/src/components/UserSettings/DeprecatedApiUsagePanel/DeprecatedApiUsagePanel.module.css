@@ -1,0 +1,101 @@
+.toolbar {
+    border-bottom: 1px solid var(--mantine-color-default-border);
+}
+
+/* Right-to-left so the ellipsis replaces the start of the path. */
+.pathTruncated {
+    font-family: var(--mantine-font-family-monospace);
+    direction: rtl;
+    text-align: left;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.userAgent {
+    font-family: var(--mantine-font-family-monospace);
+    overflow-wrap: break-word;
+}
+
+.callerIcon {
+    flex: 0 0 auto;
+    width: rem(28px);
+    height: rem(28px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--mantine-radius-md);
+    background-color: var(--mantine-color-ldGray-1);
+}
+
+.nowrap {
+    white-space: nowrap;
+}
+
+.fixCard {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+/* An opened prompt takes what is left of the tab. */
+.fixCardExpanded {
+    flex: 1 1 auto;
+}
+
+.fixHeader {
+    padding: var(--mantine-spacing-sm) var(--mantine-spacing-md);
+    border-bottom: 1px solid var(--mantine-color-default-border);
+}
+
+/* A fix a coding agent does carries the AI tint. */
+.fixHeaderAgent {
+    background-color: var(--mantine-color-indigo-light);
+}
+
+.fixBody {
+    flex: 1;
+    min-height: 0;
+    padding: var(--mantine-spacing-md);
+}
+
+.prompt {
+    white-space: pre-wrap;
+}
+
+.promptCollapsed {
+    flex: 0 0 auto;
+    max-height: rem(196px);
+    overflow: hidden;
+    mask-image: linear-gradient(to bottom, #000 55%, transparent);
+}
+
+.promptExpanded {
+    flex: 1 1 0;
+    min-height: rem(168px);
+    overflow: auto;
+}
+
+/* The drawer does not scroll: each tab fills it and scrolls on its own. */
+.drawerContent {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.drawerBody,
+.tabs,
+.tabPanel {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.tabPanel {
+    gap: var(--mantine-spacing-md);
+    padding-top: var(--mantine-spacing-md);
+    overflow-y: auto;
+}

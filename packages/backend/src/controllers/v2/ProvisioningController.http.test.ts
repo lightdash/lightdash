@@ -1,6 +1,7 @@
 import {
     AlreadyExistsError,
     InviteEmailsNotSentError,
+    UnclaimedOrganizationExistsError,
 } from '@lightdash/common';
 import express, {
     type ErrorRequestHandler,
@@ -65,6 +66,7 @@ const call = (
         new ProvisioningService({
             lightdashConfig: {
                 ...lightdashConfigMock,
+                allowMultiOrgs: false,
                 auth: { ...lightdashConfigMock.auth, trustedProvisioner },
             },
         } as ConstructorParameters<typeof ProvisioningService>[0]),
@@ -117,6 +119,7 @@ describe('POST /api/v2/provisioning/organizations', () => {
         const admin = { email: 'ada@acme.com', userUuid: 'user-1' };
         const service = stubbed(async () => ({
             organizationUuid: 'org-1',
+            replacedOrganizationUuid: 'org-0',
             admins: [
                 {
                     ...admin,
@@ -139,6 +142,7 @@ describe('POST /api/v2/provisioning/organizations', () => {
                 status: 'ok',
                 results: {
                     organizationUuid: 'org-1',
+                    replacedOrganizationUuid: 'org-0',
                     admins: [
                         {
                             ...admin,
@@ -153,6 +157,28 @@ describe('POST /api/v2/provisioning/organizations', () => {
                             inviteEmailSent: false,
                         },
                     ],
+                },
+            },
+        });
+    });
+
+    it('answers 409 describing the unclaimed organization', async () => {
+        const service = stubbed(async () => {
+            throw new UnclaimedOrganizationExistsError(
+                'org-0',
+                new Date('2027-01-02T03:04:05.000Z'),
+            );
+        });
+
+        await expect(send(service, BODY)).resolves.toMatchObject({
+            status: 409,
+            body: {
+                error: {
+                    name: 'UnclaimedOrganizationExistsError',
+                    data: {
+                        organizationUuid: 'org-0',
+                        organizationCreatedAt: '2027-01-02T03:04:05.000Z',
+                    },
                 },
             },
         });

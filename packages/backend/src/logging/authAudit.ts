@@ -42,7 +42,8 @@ export const emitAuthAuditEvent = ({
         | 'invite_accepted'
         | 'email_change'
         | 'account_locked'
-        | 'organization_created';
+        | 'organization_created'
+        | 'organization_deleted';
     resourceType:
         | 'Session'
         | 'PersonalAccessToken'

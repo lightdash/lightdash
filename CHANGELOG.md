@@ -1,3 +1,13 @@
+## [3.562.0] (2026-12-24)
+
+- fix(data-apps): accept inline metrics on joined tables in validation
+- fix(merge): keep custom metrics available on added sources
+- fix(merge): ask for a new join field after deleting the key
+- fix(merge): keep removed custom dimensions available on added sources
+- feat(provisioning): let the trusted provisioner create a one-organization instance's first organization
+- feat(settings): add deprecated API usage report for admins
+- fix(embed): hide explore from here when canExplore is unset
+
 ## [3.561.0] (2026-12-23)
 
 - feat: add microsoft fabric warehouse

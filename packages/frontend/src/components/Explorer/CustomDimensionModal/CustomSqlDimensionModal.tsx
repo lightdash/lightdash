@@ -201,13 +201,7 @@ export const CustomSqlDimensionModal: FC<{
             };
 
             if (isEditing && item) {
-                // Edit by updating the entire array
-                const updatedDimensions = (customDimensions ?? []).map((dim) =>
-                    dim.id === item.id ? { ...customDim, id: item.id } : dim,
-                );
-                dispatch(
-                    explorerActions.setCustomDimensions(updatedDimensions),
-                );
+                target.updateCustomDimension({ ...customDim, id: item.id });
                 showToastSuccess({
                     title: 'Custom dimension edited successfully',
                 });

@@ -29,17 +29,21 @@ export const getSearchResults = (
         return [];
     }
 
-    const visibleItems = Object.entries(itemsMap).filter(([, item]) =>
-        isVisibleInTree(item),
-    );
+    const visibleItems = Object.entries(itemsMap)
+        .filter(([, item]) => isVisibleInTree(item))
+        .map(([id, item]) => ({
+            id,
+            item,
+            label: isCustomDimension(item) ? item.name : item.label,
+        }));
 
     return new Fuse(visibleItems, {
-        keys: ['1.label', '1.groupLabel'],
+        keys: ['label', 'item.groupLabel'],
         ignoreLocation: true,
         threshold: 0.3,
     })
         .search(searchQuery)
-        .map((res) => res.item[0]);
+        .map((res) => res.item.id);
 };
 
 const isBaseDimensionWithIntervalDefined = (item: NodeItem): boolean => {

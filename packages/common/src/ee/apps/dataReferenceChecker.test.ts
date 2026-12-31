@@ -207,7 +207,7 @@ describe('checkDataAppDataReferences on an explore defined under meta.explores',
     });
 });
 
-describe.each(indexes)('checkDataAppDataReferences (%s)', (_, index) => {
+describe.each(indexes)('checkDataAppDataReferences (%s)', (name, index) => {
     it('accepts a valid query including joined-table dot refs and explore-prefixed refs', () => {
         const errors = checkDataAppDataReferences(
             [
@@ -363,6 +363,183 @@ describe.each(indexes)('checkDataAppDataReferences (%s)', (_, index) => {
         expect(errors).toEqual([]);
     });
 
+    describe('additional metrics defined on a joined table', () => {
+        const joinedMetrics = (
+            overrides: Partial<ExtractedQueryReference>,
+        ): ExtractedQueryReference =>
+            queryRef({
+                explore: 'orders',
+                dimensions: ['region'],
+                localFields: ['first_order_minute', 'units_created'],
+                customSql: {
+                    tableCalculations: [],
+                    customDimensions: [],
+                    additionalMetrics: [
+                        { sql: '${TABLE}.units', table: 'customers' },
+                        { sql: '${TABLE}.minute', table: 'customers' },
+                    ],
+                },
+                ...overrides,
+            });
+
+        it('accepts them when selected and sorted by their joined table', () => {
+            const errors = checkDataAppDataReferences(
+                [
+                    joinedMetrics({
+                        metrics: [
+                            'customers.units_created',
+                            'customers.first_order_minute',
+                        ],
+                        metricFilterFields: ['customers.units_created'],
+                        sortFields: ['customers.units_created'],
+                    }),
+                    joinedMetrics({
+                        explore: null,
+                        unresolved: ['explore'],
+                        metrics: ['customers.units_created'],
+                        sortFields: ['customers.units_created'],
+                    }),
+                ],
+                index,
+            );
+            expect(errors).toEqual([]);
+        });
+
+        it('still flags the wrong table and missing fields', () => {
+            const errors = checkDataAppDataReferences(
+                [
+                    joinedMetrics({
+                        metrics: ['customers.nope'],
+                        sortFields: ['payments.units_created'],
+                    }),
+                    joinedMetrics({
+                        explore: null,
+                        unresolved: ['explore'],
+                        metrics: ['payments.units_created'],
+                    }),
+                ],
+                index,
+            );
+            expect(errors.map((error) => error.error)).toEqual([
+                "Metric 'customers.nope' not found in explore 'orders'",
+                "Sort field 'payments.units_created' not found in explore 'orders'",
+                "Metric 'payments.units_created' not found in any explore",
+            ]);
+        });
+
+        it('still flags them as dimensions, unselected sorts and with a dotted name', () => {
+            const errors = checkDataAppDataReferences(
+                [
+                    joinedMetrics({
+                        dimensions: ['region', 'customers.units_created'],
+                        dimensionFilterFields: ['customers.units_created'],
+                    }),
+                    joinedMetrics({
+                        sortFields: ['customers.units_created'],
+                    }),
+                    // The backend registers `customers_sales__usd` instead.
+                    joinedMetrics({
+                        metrics: ['customers.sales.usd'],
+                        localFields: ['sales.usd'],
+                    }),
+                ],
+                index,
+            );
+            expect(errors.map((error) => error.error)).toEqual([
+                "Dimension 'customers.units_created' not found in explore 'orders'",
+                "Dimension filter field 'customers.units_created' not found in explore 'orders'",
+                "Sort field 'customers.units_created' must be included in .dimensions() or .metrics()",
+                "Metric 'customers.sales.usd' not found in explore 'orders'",
+            ]);
+        });
+
+        it('flags a table outside the explore only when the index knows every table', () => {
+            const ordersMetric = (
+                overrides: Partial<ExtractedQueryReference>,
+            ) =>
+                joinedMetrics({
+                    dimensions: [],
+                    metrics: ['gone.units_created'],
+                    customSql: {
+                        tableCalculations: [],
+                        customDimensions: [],
+                        additionalMetrics: [
+                            { sql: '${TABLE}.units', table: 'gone' },
+                        ],
+                    },
+                    ...overrides,
+                });
+            const errors = checkDataAppDataReferences(
+                [
+                    ordersMetric({}),
+                    ordersMetric({
+                        explore: null,
+                        unresolved: ['explore'],
+                    }),
+                ],
+                index,
+            );
+            // Model files omit hidden joins, so their tables are unknown.
+            expect(errors.map((error) => error.error)).toEqual(
+                name === 'compiled explores'
+                    ? [
+                          "Metric 'gone.units_created' not found in explore 'orders'",
+                          "Metric 'gone.units_created' not found in any explore",
+                      ]
+                    : [],
+            );
+        });
+
+        it('accepts one named like a modelled dimension of the joined table', () => {
+            const errors = checkDataAppDataReferences(
+                [
+                    joinedMetrics({
+                        metrics: ['customers.segment'],
+                        metricFilterFields: ['customers.segment'],
+                        localFields: ['segment'],
+                    }),
+                ],
+                index,
+            );
+            expect(errors).toEqual([]);
+        });
+
+        it.each([
+            ['is missing (extracted before v4)', { customSql: undefined }],
+            [
+                'is unresolved',
+                {
+                    unresolved: ['customSql' as const],
+                    customSql: {
+                        tableCalculations: [],
+                        customDimensions: [],
+                        additionalMetrics: [],
+                    },
+                },
+            ],
+        ])(
+            'accepts any table of the explore when the stored SQL %s',
+            (_name, overrides) => {
+                const errors = checkDataAppDataReferences(
+                    [
+                        joinedMetrics({
+                            metrics: [
+                                'customers.units_created',
+                                'customers.nope',
+                            ],
+                            sortFields: ['customers.units_created'],
+                            ...overrides,
+                        }),
+                    ],
+                    index,
+                );
+                expect(errors.map((error) => error.error)).toEqual([
+                    "Metric 'customers.nope' not found in explore 'orders'",
+                ]);
+            },
+        );
+    });
+
     it('suppresses field checks when local definitions are unresolved, but still checks the explore', () => {
         const errors = checkDataAppDataReferences(
             [
@@ -475,7 +652,11 @@ describe.each(indexes)('checkDataAppDataReferences (%s)', (_, index) => {
             field: null,
             fields: ['region', 'regoin', 'total_revenue'],
             unresolved: [],
-            location: { path: 'src/ResultsTable.tsx', line: 42, column: 21 },
+            location: {
+                path: 'src/ResultsTable.tsx',
+                line: 42,
+                column: 21,
+            },
         };
 
         const errors = checkDataAppDataReferences([ref], index);

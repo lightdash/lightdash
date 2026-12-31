@@ -58,6 +58,7 @@ import {
     useExplorerSelector,
     type ExplorerStoreState,
 } from '../../../../../features/explorer/store';
+import { useMergeSafe } from '../../../../../features/mergeQuery/context/useMerge';
 import { useFieldChangeInDevelopment } from '../../../../../features/semanticStudio/useFieldChangesInDevelopment';
 import { useExplore } from '../../../../../hooks/useExplore';
 import { useAddFilter } from '../../../../../hooks/useFilters';
@@ -242,14 +243,35 @@ const TreeSingleNodeComponent: FC<Props> = ({ node }) => {
     const isFieldFiltered = filterTarget
         ? filterTarget.filteredFieldIds.has(fieldId)
         : isExplorerFieldFiltered;
-    const isSelected = useExplorerSelector(selectIsActive, (a, b) => a === b);
+    const isExplorerFieldSelected = useExplorerSelector(selectIsActive);
+    const mergeSource = useMergeSafe()?.additionalSources.find(
+        ({ id }) => id === customMetricSourceId,
+    );
+    const isSelected = customMetricSourceId
+        ? !!(
+              mergeSource?.dimensions.includes(fieldId) ||
+              mergeSource?.metrics.includes(fieldId)
+          )
+        : isExplorerFieldSelected;
 
     // Use the active explore name (base table) rather than the section's
     // table name — for sections that represent joined tables, the section
     // name is the join alias, which is not a valid explore identifier and
     // would 404 the /explores/{name} endpoint.
     const activeTableName = useExplorerSelector(selectTableName);
-    const { data: exploreData } = useExplore(activeTableName);
+    const { data: exploreData } = useExplore(
+        customMetricSourceId
+            ? (mergeSource?.exploreName ?? undefined)
+            : activeTableName,
+    );
+
+    // Added sources keep custom fields unless the first query is live too
+    const { data: activeExplore } = useExplore(activeTableName, {
+        enabled: false,
+    });
+    const isCustomFieldsRefused =
+        exploreData?.type === ExploreType.API_SOURCE &&
+        activeExplore?.type === ExploreType.API_SOURCE;
 
     const metricInfo = useMemo(() => {
         if (isCompiledMetric(item)) {
@@ -346,7 +368,11 @@ const TreeSingleNodeComponent: FC<Props> = ({ node }) => {
     const { showDeleteAction, handleDeleteClick } = useCustomMetricDelete({
         item,
         fieldId,
-        isHover: isHover && !isRegistryMetric,
+        mergeSourceId: customMetricSourceId,
+        isHover:
+            isHover &&
+            !isRegistryMetric &&
+            (!customMetricSourceId || !isCustomFieldsRefused),
     });
 
     const timeIntervalLabel =
@@ -709,8 +735,7 @@ const TreeSingleNodeComponent: FC<Props> = ({ node }) => {
                                         // Live sources can't run custom fields yet
                                         basicActionsOnly={
                                             isRegistryMetric ||
-                                            exploreData?.type ===
-                                                ExploreType.API_SOURCE
+                                            isCustomFieldsRefused
                                         }
                                         allowRegistryEdit={isRegistryMetric}
                                         onViewDescription={

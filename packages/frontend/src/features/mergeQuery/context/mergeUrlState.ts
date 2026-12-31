@@ -8,6 +8,7 @@ import {
 } from '@lightdash/common';
 import { DEFAULT_ADDITIONAL_SOURCE_ID, PRIMARY_SOURCE_ID } from '../constants';
 import {
+    DELETED_JOIN_FIELD,
     type MergeEditorSource,
     type MergeFocus,
     type MergeJoinPart,
@@ -48,7 +49,7 @@ type SerializedMerge = {
     /** The chart query's saved name, when fixed. */
     p?: string;
     s: SerializedSource[];
-    k: Array<Record<string, string | null>>;
+    k: MergeJoinPart['fieldIdBySourceId'][];
     /** Saved key column names by part index; null where not fixed. */
     kn?: Array<string | null>;
     j: MergeJoinType;
@@ -165,7 +166,8 @@ const parseJoinParts = (
                 fieldIdBySourceId: Object.fromEntries(
                     sourceIds.map((sourceId) => [
                         sourceId,
-                        typeof fields[sourceId] === 'string'
+                        typeof fields[sourceId] === 'string' ||
+                        fields[sourceId] === DELETED_JOIN_FIELD
                             ? fields[sourceId]
                             : null,
                     ]),

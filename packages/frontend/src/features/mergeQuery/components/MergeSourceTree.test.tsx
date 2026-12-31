@@ -1,10 +1,33 @@
-import { DimensionType, FieldType, type Dimension } from '@lightdash/common';
+import {
+    CustomDimensionType,
+    DimensionType,
+    FieldType,
+    MetricType,
+    type AdditionalMetric,
+    type Dimension,
+} from '@lightdash/common';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ComponentProps, type ReactNode } from 'react';
 import type ExploreTree from '../../../components/Explorer/ExploreTree';
 import { renderWithProviders } from '../../../testing/testUtils';
 import { MergeSourceTree } from './MergeSourceTree';
+
+const customDimension = {
+    id: 'plan_label',
+    name: 'Plan label',
+    table: 'subscriptions',
+    type: CustomDimensionType.SQL,
+    sql: '1',
+    dimensionType: DimensionType.STRING,
+};
+const customMetric: AdditionalMetric = {
+    name: 'custom_count',
+    label: 'Custom count',
+    table: 'subscriptions',
+    sql: '1',
+    type: MetricType.COUNT,
+};
 
 const state = vi.hoisted(() => ({
     setSourceExplore: vi.fn(),
@@ -22,7 +45,9 @@ vi.mock('../context/useMerge', () => ({
                 id: 'combined',
                 exploreName: state.exploreName,
                 dimensions: ['subscriptions_started_at'],
+                customDimensions: [customDimension],
                 metrics: ['subscriptions_count'],
+                additionalMetrics: [customMetric],
                 filters: {
                     dimensions: {
                         id: 'root',
@@ -174,6 +199,25 @@ describe('MergeSourceTree table picker', () => {
         renderPicker({ isChoosingExplore: false });
 
         expect(state.exploreTreeProps?.customMetricSourceId).toBe('combined');
+    });
+
+    it('supplies deselected custom dimensions to the tree', () => {
+        renderPicker({ isChoosingExplore: false });
+        expect(state.exploreTreeProps?.selection?.customDimensions).toEqual([
+            customDimension,
+        ]);
+    });
+
+    it('supplies deselected custom metrics to the tree', () => {
+        renderPicker({ isChoosingExplore: false });
+        expect(state.exploreTreeProps?.selection?.additionalMetrics).toEqual([
+            customMetric,
+        ]);
+        expect(
+            state.exploreTreeProps?.selection?.activeFields.has(
+                'subscriptions_custom_count',
+            ),
+        ).toBe(false);
     });
 
     it('adds filters from its field tree to its own source', () => {

@@ -63,6 +63,7 @@ import { SortDirection } from '../../../utils/sortUtils';
 import { BetaBadge } from '../../common/BetaBadge';
 import MantineIcon from '../../common/MantineIcon';
 import { type HeaderProps, type TableColumn } from '../../common/Table/types';
+import { useCustomDimensionTarget } from '../CustomDimensionModal/useCustomDimensionTarget';
 import ColumnHeaderSortMenuOptions from './ColumnHeaderSortMenuOptions';
 import FormatMenuOptions from './FormatMenuOptions';
 import QuickCalculationMenuOptions from './QuickCalculations';
@@ -95,6 +96,7 @@ const ContextMenu: FC<ContextMenuProps> = ({
     const tableName = useExplorerSelector(selectTableName);
     const apiSource = useApiSourceExplore(tableName);
     const dispatch = useExplorerDispatch();
+    const customDimensionTarget = useCustomDimensionTarget(undefined);
     const projectUuid = useProjectUuid();
     const cannotAuthorCustomSql = useCannotAuthorCustomSql(projectUuid);
     const savedChart = useExplorerSelector(selectSavedChart);
@@ -437,10 +439,8 @@ const ContextMenu: FC<ContextMenuProps> = ({
                             leftSection={<MantineIcon icon={IconTrash} />}
                             color="red"
                             onClick={() => {
-                                dispatch(
-                                    explorerActions.removeCustomDimension(
-                                        getItemId(item),
-                                    ),
+                                customDimensionTarget?.removeCustomDimension(
+                                    getItemId(item),
                                 );
                             }}
                         >

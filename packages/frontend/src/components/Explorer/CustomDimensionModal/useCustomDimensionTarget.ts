@@ -7,6 +7,7 @@ import {
     useExplorerDispatch,
     useExplorerSelector,
 } from '../../../features/explorer/store';
+import { PRIMARY_SOURCE_ID } from '../../../features/mergeQuery/constants';
 import { useMergeSafe } from '../../../features/mergeQuery/context/useMerge';
 import { getMergeSourceMetricQuery } from '../../../features/mergeQuery/utils/getMergeSourceMetricQuery';
 
@@ -14,10 +15,12 @@ export type CustomDimensionTarget = {
     exploreName: string | undefined;
     metricQuery: MetricQuery;
     addCustomDimension: (customDimension: CustomDimension) => void;
+    updateCustomDimension: (customDimension: CustomDimension) => void;
+    removeCustomDimension: (dimensionId: string) => void;
 };
 
 /**
- * The query a new custom dimension belongs to: the merge source that opened
+ * The query a custom dimension belongs to: the merge source that opened
  * the modal, or the explorer's own. Null when that merge source is gone.
  */
 export const useCustomDimensionTarget = (
@@ -30,7 +33,6 @@ export const useCustomDimensionTarget = (
     const mergeSource = merge?.additionalSources.find(
         ({ id }) => id === mergeSourceId,
     );
-    const addSourceCustomDimension = merge?.addSourceCustomDimension;
 
     return useMemo(() => {
         if (!mergeSourceId) {
@@ -42,9 +44,30 @@ export const useCustomDimensionTarget = (
                         explorerActions.addCustomDimension(customDimension),
                     );
                 },
+                updateCustomDimension: (customDimension) => {
+                    dispatch(
+                        explorerActions.setCustomDimensions(
+                            (explorerMetricQuery.customDimensions ?? []).map(
+                                (dim) =>
+                                    dim.id === customDimension.id
+                                        ? customDimension
+                                        : dim,
+                            ),
+                        ),
+                    );
+                },
+                removeCustomDimension: (dimensionId) => {
+                    merge?.removeSourceCustomDimension(
+                        PRIMARY_SOURCE_ID,
+                        dimensionId,
+                    );
+                    dispatch(
+                        explorerActions.removeCustomDimension(dimensionId),
+                    );
+                },
             };
         }
-        if (!mergeSource || !addSourceCustomDimension) return null;
+        if (!mergeSource || !merge) return null;
         return {
             exploreName: mergeSource.exploreName ?? undefined,
             metricQuery: getMergeSourceMetricQuery(
@@ -52,10 +75,17 @@ export const useCustomDimensionTarget = (
                 explorerMetricQuery.limit,
             ),
             addCustomDimension: (customDimension) =>
-                addSourceCustomDimension(mergeSourceId, customDimension),
+                merge.addSourceCustomDimension(mergeSourceId, customDimension),
+            updateCustomDimension: (customDimension) =>
+                merge.updateSourceCustomDimension(
+                    mergeSourceId,
+                    customDimension,
+                ),
+            removeCustomDimension: (dimensionId) =>
+                merge.removeSourceCustomDimension(mergeSourceId, dimensionId),
         };
     }, [
-        addSourceCustomDimension,
+        merge,
         dispatch,
         explorerMetricQuery,
         explorerTableName,

@@ -1,4 +1,6 @@
 import {
+    BinType,
+    type CustomDimension,
     CustomDimensionType,
     DimensionType,
     FieldType,
@@ -69,22 +71,22 @@ vi.mock('../../../features/tableCalculation/components/SqlForm', () => ({
     ),
 }));
 
+const sqlDimension: CustomDimension = {
+    id: 'taken',
+    name: 'Taken',
+    table: 'airports',
+    type: CustomDimensionType.SQL,
+    sql: '1',
+    dimensionType: DimensionType.STRING,
+};
+
 const airports: MergeEditorSource = {
     id: 'b',
     exploreName: 'airports',
     dimensions: [],
     metrics: [],
     filters: {},
-    customDimensions: [
-        {
-            id: 'taken',
-            name: 'Taken',
-            table: 'airports',
-            type: CustomDimensionType.SQL,
-            sql: '1',
-            dimensionType: DimensionType.STRING,
-        },
-    ],
+    customDimensions: [sqlDimension],
 };
 
 const volume: Dimension = {
@@ -98,12 +100,21 @@ const volume: Dimension = {
     hidden: false,
 };
 
+const updateSourceCustomDimension = vi.fn();
+const firstDimension = {
+    ...sqlDimension,
+    table: 'orders',
+    name: 'First',
+};
 const addSourceCustomDimension = vi.fn();
 
 const renderModal = (
     payload: Parameters<typeof explorerActions.toggleCustomDimensionModal>[0],
+    source = airports,
+    first: CustomDimension[] = [],
 ) => {
     const store = createExplorerStore();
+    store.dispatch(explorerActions.setCustomDimensions(first));
     store.dispatch(explorerActions.setTableName('orders'));
     store.dispatch(explorerActions.toggleCustomDimensionModal(payload));
     renderWithProviders(
@@ -112,7 +123,8 @@ const renderModal = (
                 value={
                     {
                         ...EMPTY_MERGE,
-                        additionalSources: [airports],
+                        additionalSources: [source],
+                        updateSourceCustomDimension,
                         addSourceCustomDimension,
                     } as unknown as MergeContextValue
                 }
@@ -137,6 +149,73 @@ const submit = async (label: string) => {
 describe('CustomDimensionModal', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+    });
+
+    it.each([
+        { item: sqlDimension, dimensions: [] },
+        {
+            item: {
+                id: 'taken',
+                name: 'Volume range',
+                table: 'airports',
+                type: CustomDimensionType.BIN as const,
+                dimensionId: 'airports_volume',
+                binType: BinType.FIXED_WIDTH as const,
+                binWidth: 10,
+            },
+            dimensions: ['taken'],
+        },
+    ])(
+        'edits $item.type on its source without reselecting it',
+        async ({ item, dimensions }) => {
+            const source = {
+                ...airports,
+                customDimensions: [item],
+                dimensions,
+            };
+            const store = renderModal(
+                { isEditing: true, item, mergeSourceId: 'b' },
+                source,
+                [firstDimension],
+            );
+            fireEvent.change(screen.getByRole('textbox', { name: /label/i }), {
+                target: { value: 'Renamed' },
+            });
+            await userEvent.click(
+                screen.getByRole('button', { name: 'Save changes' }),
+            );
+            expect(updateSourceCustomDimension).toHaveBeenCalledWith('b', {
+                ...item,
+                name: 'Renamed',
+            });
+            expect(addSourceCustomDimension).not.toHaveBeenCalled();
+            expect(
+                store.getState().explorer.unsavedChartVersion.metricQuery
+                    .customDimensions,
+            ).toEqual([firstDimension]);
+        },
+    );
+
+    it('edits the first source in place without selecting its dimension', async () => {
+        const store = renderModal(
+            { isEditing: true, item: firstDimension },
+            airports,
+            [firstDimension],
+        );
+        fireEvent.change(
+            screen.getByTestId('CustomSqlDimensionModal/LabelInput'),
+            { target: { value: 'Renamed' } },
+        );
+        await userEvent.click(
+            screen.getByRole('button', { name: 'Save changes' }),
+        );
+        expect(
+            store.getState().explorer.unsavedChartVersion.metricQuery,
+        ).toMatchObject({
+            dimensions: [],
+            customDimensions: [{ ...firstDimension, name: 'Renamed' }],
+        });
+        expect(updateSourceCustomDimension).not.toHaveBeenCalled();
     });
 
     it('reads and saves a SQL dimension on the merge source that opened it', async () => {

@@ -80,6 +80,7 @@ import { ProjectCompileLogModel } from './ProjectCompileLogModel';
 import { ProjectDbtSourcesModel } from './ProjectDbtSourcesModel';
 import { ProjectModel } from './ProjectModel/ProjectModel';
 import { ProjectParametersModel } from './ProjectParametersModel';
+import { ProvisionedOrganizationModel } from './ProvisionedOrganizationModel';
 import { PullRequestsModel } from './PullRequestsModel';
 import { QueryHistoryModel } from './QueryHistoryModel/QueryHistoryModel';
 import { RecentContentModel } from './RecentContentModel';
@@ -180,6 +181,7 @@ export type ModelManifest = {
     organizationSsoModel: OrganizationSsoModel;
     passwordResetLinkModel: PasswordResetLinkModel;
     pendingSignupModel: PendingSignupModel;
+    provisionedOrganizationModel: ProvisionedOrganizationModel;
     authRateLimitModel: AuthRateLimitModel;
     personalAccessTokenModel: PersonalAccessTokenModel;
     pinnedListModel: PinnedListModel;
@@ -880,6 +882,18 @@ export class ModelRepository
         return this.getModel(
             'pendingSignupModel',
             () => new PendingSignupModel({ database: this.database }),
+        );
+    }
+
+    public getProvisionedOrganizationModel(): ProvisionedOrganizationModel {
+        return this.getModel(
+            'provisionedOrganizationModel',
+            () =>
+                new ProvisionedOrganizationModel({
+                    database: this.database,
+                    lightdashConfig: this.lightdashConfig,
+                    featureFlagModel: this.getFeatureFlagModel(),
+                }),
         );
     }
 

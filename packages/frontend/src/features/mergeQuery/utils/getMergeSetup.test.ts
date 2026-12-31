@@ -12,7 +12,7 @@ import {
     type MetricQuery,
 } from '@lightdash/common';
 import { emptyMergeSource, PRIMARY_SOURCE_ID } from '../constants';
-import { type MergeEditorSource } from '../context/context';
+import { type MergeEditorSource, type MergeJoinPart } from '../context/context';
 import { parseMergeState, serializeMergeState } from '../context/mergeUrlState';
 import { restoreSavedMerge } from '../context/restoreSavedMerge';
 import { getMergeChangeSinceRun } from './getMergeChangeSinceRun';
@@ -164,6 +164,55 @@ describe('multi-source merge setup', () => {
         input.additionalSources[1].metrics = ['domain_2_count'];
         input.joinParts[1].fieldIdBySourceId.source_2 = '';
         expect(getMergeSetup(input).canRun).toBe(false);
+    });
+
+    it('does not default a deleted key from an added source', () => {
+        const input = fixture(2);
+        const joinParts: MergeJoinPart[] = [
+            { fieldIdBySourceId: { a: 'domain_0_date', b: false } },
+            input.joinParts[1],
+        ];
+        expect(getMergeSetup({ ...input, joinParts })).toMatchObject({
+            effectiveParts: [
+                { fieldIdBySourceId: { a: 'domain_0_date', b: null } },
+                input.joinParts[1],
+            ],
+            setupStep: 'Pick a field from each query to join on',
+            canRun: false,
+        });
+
+        joinParts[0] = {
+            fieldIdBySourceId: { a: 'domain_0_date', b: 'domain_1_date' },
+        };
+        expect(getMergeSetup({ ...input, joinParts }).canRun).toBe(true);
+    });
+
+    it('does not guess for any source when the first source key was deleted', () => {
+        const input = fixture();
+        const joinParts: MergeJoinPart[] = [
+            {
+                fieldIdBySourceId: {
+                    a: false,
+                    b: 'domain_1_date',
+                    source_2: null,
+                },
+            },
+            input.joinParts[1],
+        ];
+        expect(getMergeSetup({ ...input, joinParts })).toMatchObject({
+            effectiveParts: [
+                {
+                    fieldIdBySourceId: {
+                        a: null,
+                        b: 'domain_1_date',
+                        source_2: null,
+                    },
+                },
+                input.joinParts[1],
+            ],
+            setupStep: 'Pick a field from each query to join on',
+            canRun: false,
+        });
     });
 
     it('validates the third source date grain', () => {

@@ -10,7 +10,11 @@ import {
 } from '@lightdash/common';
 import { type Explore } from '@lightdash/common';
 import { PRIMARY_SOURCE_ID } from '../constants';
-import { type MergeEditorSource, type MergeJoinPart } from '../context/context';
+import {
+    DELETED_JOIN_FIELD,
+    type MergeEditorSource,
+    type MergeJoinPart,
+} from '../context/context';
 import { getMergeSourceMetricQuery } from './getMergeSourceMetricQuery';
 import {
     rankJoinFieldCandidates,
@@ -176,19 +180,25 @@ export const getMergePairSetup = ({
             const chosenPrimary = part.fieldIdBySourceId[PRIMARY_SOURCE_ID];
             const chosenAdditional = part.fieldIdBySourceId[additionalSourceId];
             const savedName = part.name ? { name: part.name } : {};
-            if (index > 0) {
+            if (index > 0 || chosenPrimary === DELETED_JOIN_FIELD) {
                 return {
                     ...savedName,
                     fieldIdBySourceId: {
-                        [PRIMARY_SOURCE_ID]: chosenPrimary ?? null,
-                        [additionalSourceId]: chosenAdditional ?? null,
+                        [PRIMARY_SOURCE_ID]:
+                            typeof chosenPrimary === 'string'
+                                ? chosenPrimary
+                                : null,
+                        [additionalSourceId]:
+                            typeof chosenAdditional === 'string'
+                                ? chosenAdditional
+                                : null,
                     },
                 };
             }
             const primary =
                 chosenPrimary ??
                 suggestedPair?.[PRIMARY_SOURCE_ID] ??
-                soleSuggestion('primary', chosenAdditional ?? null) ??
+                soleSuggestion('primary', chosenAdditional || null) ??
                 metricQuery.dimensions[0] ??
                 null;
             const additional =
@@ -203,7 +213,8 @@ export const getMergePairSetup = ({
                 ...savedName,
                 fieldIdBySourceId: {
                     [PRIMARY_SOURCE_ID]: primary,
-                    [additionalSourceId]: additional,
+                    [additionalSourceId]:
+                        additional === DELETED_JOIN_FIELD ? null : additional,
                 },
             };
         });

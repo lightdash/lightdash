@@ -275,6 +275,12 @@ import {
 } from './dashboard';
 import { type ApiDataTimezonePreviewResults } from './dataTimezonePreview';
 import { type DbtExposure } from './dbt';
+import {
+    type ApiDeprecatedApiUsageCredentialCallsResponse,
+    type ApiDeprecatedApiUsageCredentialFixesResponse,
+    type ApiDeprecatedApiUsageCredentialsResponse,
+    type ApiDeprecatedApiUsageFilterOptionsResponse,
+} from './deprecatedApiUsage';
 import type {
     Document,
     DocumentAsCodeList,
@@ -1748,6 +1754,10 @@ type ApiResults =
     | ApiMetricsCatalog['results']
     | ApiMetricsExplorerQueryResults['results']
     | ApiGroupListResponse['results']
+    | ApiDeprecatedApiUsageCredentialsResponse['results']
+    | ApiDeprecatedApiUsageCredentialCallsResponse['results']
+    | ApiDeprecatedApiUsageCredentialFixesResponse['results']
+    | ApiDeprecatedApiUsageFilterOptionsResponse['results']
     | ApiUserAttributeAsCodeListResponse['results']
     | ApiUserAttributeAsCodeUpsertResponse['results']
     | ApiGroupAsCodeListResponse['results']

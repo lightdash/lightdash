@@ -1063,6 +1063,7 @@ export class UserService extends BaseService {
             email,
             role: userRole,
             existingUser: existingUserWithEmail,
+            beforeJoin: null,
         });
         const { userUuid } = account;
 

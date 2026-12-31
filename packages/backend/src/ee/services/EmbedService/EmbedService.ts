@@ -707,7 +707,7 @@ export class EmbedService extends BaseService {
             (useJwtPermissions && decodedToken.content.canDateZoom);
         const canExplore =
             ability.can('view', subject('EmbedExplore', { ...embedTarget })) ||
-            (useJwtPermissions && decodedToken.content.canExplore);
+            (useJwtPermissions && decodedToken.content.canExplore === true);
         const canViewUnderlyingData =
             ability.can(
                 'view',

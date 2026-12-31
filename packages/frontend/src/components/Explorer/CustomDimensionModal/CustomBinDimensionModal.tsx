@@ -558,13 +558,7 @@ export const CustomBinDimensionModal: FC<{
                     },
                     values,
                 );
-                const updatedDimensions = (customDimensions ?? []).map((dim) =>
-                    dim.id === item.id ? updatedDimension : dim,
-                );
-                dispatch(
-                    explorerActions.setCustomDimensions(updatedDimensions),
-                );
-
+                target.updateCustomDimension(updatedDimension);
                 showToastSuccess({
                     title: 'Custom dimension edited successfully',
                 });

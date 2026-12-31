@@ -849,3 +849,24 @@ describe('AI analysis settings navigation', () => {
         ).toBeUndefined();
     });
 });
+
+describe('Deprecated API usage settings navigation', () => {
+    const hasItem = (rules: { action: string; subject: string }[]) =>
+        organizationNavigation({
+            user: {
+                ability: new Ability(rules),
+            } as unknown as SettingsContext['user'],
+        })?.some((item) => item.to === '/generalSettings/deprecatedApiUsage');
+
+    it('shows the page to organization admins', () => {
+        expect(hasItem([{ action: 'manage', subject: 'Organization' }])).toBe(
+            true,
+        );
+    });
+
+    it('hides the page from other members', () => {
+        expect(hasItem([{ action: 'view', subject: 'Organization' }])).toBe(
+            false,
+        );
+    });
+});

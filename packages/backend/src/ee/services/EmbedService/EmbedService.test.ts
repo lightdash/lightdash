@@ -2,6 +2,7 @@ import { Ability, AbilityBuilder, subject } from '@casl/ability';
 import { DuckDBInstance } from '@duckdb/node-api';
 import {
     AgentActorSurface,
+    applyEmbeddedAbility,
     applyEmbedScopeAbilities,
     buildAbilityFromScopes,
     buildAgentIdentityClaim,
@@ -1505,10 +1506,13 @@ describe('EmbedService', () => {
                             account,
                         );
                         for (const field of fields) {
-                            const jwtPermission =
-                                field === 'canExportPagePdf'
-                                    ? (flag ?? true)
-                                    : flag;
+                            // An unset canExplore must not fall back to the
+                            // view:Explore that canViewDataApps grants.
+                            const unsetDefault = {
+                                canExportPagePdf: true,
+                                canExplore: false,
+                            }[field as string];
+                            const jwtPermission = flag ?? unsetDefault;
                             const expected =
                                 permissionsMode === 'roles'
                                     ? granted
@@ -1520,6 +1524,86 @@ describe('EmbedService', () => {
             );
         },
     );
+
+    test('a data apps token without canExplore is not given Explore', async () => {
+        const embedUser: CreateEmbedJwt = {
+            content: {
+                type: 'dashboard',
+                dashboardUuid: 'dashboard',
+                canViewDataApps: true,
+            },
+        };
+        const content: EmbedContent = {
+            type: 'dashboard',
+            dashboardUuid: 'dashboard',
+            chartUuids: [],
+            explores: [],
+        };
+        const builder = new AbilityBuilder<MemberAbility>(Ability);
+        applyEmbeddedAbility(
+            embedUser,
+            content,
+            {
+                projectUuid: mockProjectUuid,
+                organization: {
+                    organizationUuid: mockOrganizationUuid,
+                    name: 'Test',
+                },
+            } as never,
+            'external-id',
+            builder,
+        );
+        const ability = builder.build();
+        // Data apps need view:Explore to run their queries
+        expect(
+            ability.can(
+                'view',
+                subject('Explore', {
+                    organizationUuid: mockOrganizationUuid,
+                    projectUuid: mockProjectUuid,
+                }),
+            ),
+        ).toBe(true);
+        const scopedService = new EmbedService({
+            ...EmbedServiceArgumentsMock,
+            embedModel: {
+                get: vi.fn().mockResolvedValue({ allowAllDashboards: true }),
+            },
+            dashboardModel: {
+                getByIdOrSlug: vi.fn().mockResolvedValue({
+                    uuid: 'dashboard',
+                    projectUuid: mockProjectUuid,
+                    organizationUuid: mockOrganizationUuid,
+                    tiles: [],
+                }),
+            },
+            savedChartModel: {
+                resolveColorPalette: vi
+                    .fn()
+                    .mockResolvedValue({ colors: [], darkColors: null }),
+            },
+            analytics: { trackAccount: vi.fn() },
+        } as unknown as ConstructorParameters<typeof EmbedService>[0]);
+        const account = {
+            ...mockAccountWithPermission,
+            embed: {
+                dashboardUuids: [],
+                allowAllDashboards: true,
+                user: null,
+            },
+            authentication: { type: 'jwt', source: 'token', data: embedUser },
+            access: { content },
+            user: { ...mockAccountWithPermission.user, ability },
+        } as unknown as AnonymousAccount;
+
+        const result = await scopedService.getDashboard(
+            mockProjectUuid,
+            account,
+        );
+
+        expect(result.canViewDataApps).toBe(true);
+        expect(result.canExplore).toBe(false);
+    });
 
     describe('dashboard usage capture', () => {
         it.each([

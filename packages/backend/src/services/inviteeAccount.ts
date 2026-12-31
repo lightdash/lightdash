@@ -20,12 +20,15 @@ export const resolveInviteeAccount = async ({
     email,
     role,
     existingUser,
+    beforeJoin,
 }: {
     userModel: UserModel;
     organizationUuid: string;
     email: string;
     role: OrganizationMemberRole;
     existingUser: LightdashUser | undefined;
+    /** Runs before an existing account is added to the organization. */
+    beforeJoin: ((userUuid: string) => Promise<void>) | null;
 }): Promise<InviteeAccount> => {
     // Anyone can pre-register an email they don't own, so an org-less
     // account with an unverified email is replaced, never joined.
@@ -51,6 +54,7 @@ export const resolveInviteeAccount = async ({
     Logger.warn(
         `User with verified email ${email} already exists but has no org, so we invite them to join`,
     );
+    await beforeJoin?.(existingUser.userUuid);
     await userModel.joinOrg(
         existingUser.userUuid,
         organizationUuid,

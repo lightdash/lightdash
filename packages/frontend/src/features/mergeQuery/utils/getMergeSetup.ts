@@ -81,6 +81,7 @@ export const getMergeSetup = ({
         fieldIdBySourceId: {
             ...part.fieldIdBySourceId,
             [PRIMARY_SOURCE_ID]:
+                part.fieldIdBySourceId[PRIMARY_SOURCE_ID] ??
                 first.effectiveParts[index].fieldIdBySourceId[
                     PRIMARY_SOURCE_ID
                 ],
@@ -100,11 +101,16 @@ export const getMergeSetup = ({
         PRIMARY_SOURCE_ID,
         ...additionalSources.map((source) => source.id),
     ];
-    const effectiveParts: MergeJoinPart[] = sharedParts.map((part, index) => ({
+    const effectiveParts = sharedParts.map((part, index) => ({
         ...part,
-        fieldIdBySourceId: Object.fromEntries([
-            [PRIMARY_SOURCE_ID, part.fieldIdBySourceId[PRIMARY_SOURCE_ID]],
-            ...sourceSetups.map((setup) => [
+        fieldIdBySourceId: Object.fromEntries<string | null>([
+            [
+                PRIMARY_SOURCE_ID,
+                first.effectiveParts[index].fieldIdBySourceId[
+                    PRIMARY_SOURCE_ID
+                ],
+            ],
+            ...sourceSetups.map<[string, string | null]>((setup) => [
                 setup.additionalSourceId,
                 setup.effectiveParts[index].fieldIdBySourceId[
                     setup.additionalSourceId

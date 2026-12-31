@@ -803,6 +803,18 @@ export const REST_OPERATION_CAPABILITIES = {
     'DeployController.deployExplores': [AgentCapability.DeployUpload],
     'DeployController.finalizeDeploySession': [AgentCapability.DeployUpload],
     'DeployController.startDeploySession': [AgentCapability.DeployUpload],
+    'DeprecatedApiUsageController.getCredentialFixes': [
+        AgentCapability.ReadDiscover,
+    ],
+    'DeprecatedApiUsageController.getFilterOptions': [
+        AgentCapability.ReadDiscover,
+    ],
+    'DeprecatedApiUsageController.listCredentialCalls': [
+        AgentCapability.ReadDiscover,
+    ],
+    'DeprecatedApiUsageController.listCredentials': [
+        AgentCapability.ReadDiscover,
+    ],
     'DirectAccessController.listDirectAccessAssignments': [
         AgentCapability.ReadDiscover,
     ],

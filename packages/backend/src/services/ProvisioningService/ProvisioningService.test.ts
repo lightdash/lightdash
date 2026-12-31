@@ -1,15 +1,18 @@
 import {
     AlreadyExistsError,
+    AlreadyProcessingError,
     AuthorizationError,
     ForbiddenError,
     InviteEmailsNotSentError,
     InviteLinkPurpose,
     MAX_INVITE_LINK_EXPIRATION_DAYS,
     NotFoundError,
+    OrganizationClaimedError,
     OrganizationMemberRole,
     ParameterError,
     SignupMode,
     TooManyRequestsError,
+    UnclaimedOrganizationExistsError,
     UnexpectedServerError,
     type InviteLink,
     type LightdashUser,
@@ -38,6 +41,12 @@ import type { InviteLinkModel } from '../../models/InviteLinkModel';
 import type { ManagedSignInModel } from '../../models/ManagedSignInModel';
 import type { OrganizationAllowedEmailDomainsModel } from '../../models/OrganizationAllowedEmailDomainsModel';
 import type { OrganizationModel } from '../../models/OrganizationModel';
+import type {
+    FirstOrganizationState,
+    ProvisionedOrganizationModel,
+    ProvisioningModels,
+    UnclaimedRemoval,
+} from '../../models/ProvisionedOrganizationModel';
 import type { UserModel } from '../../models/UserModel';
 import type { OrganizationService } from '../OrganizationService/OrganizationService';
 import { OidcTokenVerifier } from './oidcTokenVerifier';
@@ -120,6 +129,16 @@ type ServiceOptions = {
     >;
     canSendEmail: boolean;
     undeliverable: string[];
+    firstOrganization: FirstOrganizationState;
+};
+
+const OLD_ORGANIZATION_UUID = '0b4f0c1e-5a57-4f0a-9a43-0d6f3f6c2a11';
+const OTHER_ORGANIZATION_UUID = '7c1d9a52-2e0b-4c6e-8f1a-5b9d4e3a7f22';
+
+const UNCLAIMED: FirstOrganizationState = {
+    kind: 'unclaimed',
+    organizationUuid: OLD_ORGANIZATION_UUID,
+    createdAt: new Date('2026-01-02T03:04:05.000Z'),
 };
 
 const inviteCodeFor = (userUuid: string) => `secret-code-${userUuid}`;
@@ -152,7 +171,13 @@ const buildService = (options: Partial<ServiceOptions> = {}) => {
         ),
         joinOrg: vi.fn(async () => {}),
     };
-    const organizationModel = { deleteOrgAndUsers: vi.fn(async () => {}) };
+    let firstOrganization = options.firstOrganization ?? { kind: 'none' };
+    const organizationModel = {
+        create: vi.fn(async ({ name }: { name: string }) => ({
+            organizationUuid: 'org-uuid-2',
+            name,
+        })),
+    };
     const sentInviteCodes: string[] = [];
     const inviteLinkModel = {
         upsert: vi.fn(
@@ -174,6 +199,39 @@ const buildService = (options: Partial<ServiceOptions> = {}) => {
                     purpose,
                 };
             },
+        ),
+    };
+    const provisionedOrganizationModel = {
+        getFirstOrganizationState: vi.fn(async () => firstOrganization),
+        record: vi.fn(async (organizationUuid: string) => {
+            firstOrganization = {
+                kind: 'unclaimed',
+                organizationUuid,
+                createdAt: new Date(),
+            };
+        }),
+        recordMember: vi.fn(async () => {}),
+        removeUnclaimed: vi.fn(async (): Promise<UnclaimedRemoval> => {
+            firstOrganization = { kind: 'none' };
+            return 'removed';
+        }),
+        withFirstOrganizationLock: vi.fn(async (fn: () => Promise<unknown>) =>
+            fn(),
+        ),
+        inTransaction: vi.fn(
+            async (
+                fn: (models: ProvisioningModels) => Promise<unknown>,
+            ): Promise<unknown> =>
+                fn({
+                    userModel: userModel as unknown as UserModel,
+                    inviteLinkModel:
+                        inviteLinkModel as unknown as InviteLinkModel,
+                    organizationModel:
+                        organizationModel as unknown as OrganizationModel,
+                    provisionedOrganizationModel:
+                        // eslint-disable-next-line @typescript-eslint/no-use-before-define
+                        provisionedOrganizationModel as unknown as ProvisionedOrganizationModel,
+                }),
         ),
     };
     const emailClient = {
@@ -202,9 +260,6 @@ const buildService = (options: Partial<ServiceOptions> = {}) => {
     const organizationService = {
         createAndJoinOrg: vi.fn(async () => {}),
         createAndJoinOrgForTrustedProvisioner: vi.fn(async () => {}),
-        createOrgWithoutMembersForTrustedProvisioner: vi.fn(async () => ({
-            organizationUuid: 'org-uuid-2',
-        })),
     };
     const service = new ProvisioningService({
         lightdashConfig: {
@@ -239,12 +294,16 @@ const buildService = (options: Partial<ServiceOptions> = {}) => {
         getOrganizationService: () =>
             organizationService as unknown as OrganizationService,
         verifier,
-        organizationModel: organizationModel as unknown as OrganizationModel,
-        inviteLinkModel: inviteLinkModel as unknown as InviteLinkModel,
         emailClient: emailClient as unknown as EmailClient,
         analytics: analyticsMock,
+        provisionedOrganizationModel:
+            provisionedOrganizationModel as unknown as ProvisionedOrganizationModel,
     });
+    const verify = vi.spyOn(verifier, 'verify');
+    verify.mockClear();
     return {
+        provisionedOrganizationModel,
+        verify,
         service,
         organizationModel,
         inviteLinkModel,
@@ -571,10 +630,7 @@ describe('ProvisioningService invited organizations', () => {
             ...request,
         });
     const expectNothingWritten = (mocks: ReturnType<typeof buildService>) => {
-        expect(
-            mocks.organizationService
-                .createOrgWithoutMembersForTrustedProvisioner,
-        ).not.toHaveBeenCalled();
+        expect(mocks.organizationModel.create).not.toHaveBeenCalled();
         expect(mocks.userModel.deleteUnclaimedUser).not.toHaveBeenCalled();
         expect(mocks.userModel.createPendingUser).not.toHaveBeenCalled();
         expect(mocks.userModel.joinOrg).not.toHaveBeenCalled();
@@ -595,6 +651,7 @@ describe('ProvisioningService invited organizations', () => {
 
         expect(result).toStrictEqual({
             organizationUuid: 'org-uuid-2',
+            replacedOrganizationUuid: null,
             admins: ['ada+trial@acme.com', 'grace@acme.com'].map((email) => ({
                 email,
                 userUuid: `new-${email}`,
@@ -610,13 +667,9 @@ describe('ProvisioningService invited organizations', () => {
         expect(result.admins[0].inviteExpiresAt!.getTime()).toBeLessThanOrEqual(
             Date.now() + lifetime,
         );
-        expect(
-            mocks.organizationService
-                .createOrgWithoutMembersForTrustedProvisioner,
-        ).toHaveBeenCalledWith(
-            { name: 'Acme' },
-            { subject: SUBJECT, adminCount: 2 },
-        );
+        expect(mocks.organizationModel.create).toHaveBeenCalledWith({
+            name: 'Acme',
+        });
         expect(mocks.userModel.createPendingUser).toHaveBeenCalledWith(
             'org-uuid-2',
             {
@@ -658,7 +711,34 @@ describe('ProvisioningService invited organizations', () => {
             INVITED,
         );
 
-        expect(auditLogSpy).toHaveBeenCalledTimes(ADMINS.length);
+        expect(auditLogSpy).toHaveBeenCalledTimes(ADMINS.length + 1);
+        expect(auditLogSpy).toHaveBeenCalledWith(
+            expect.objectContaining({
+                action: 'organization_created',
+                actor: expect.objectContaining({ uuid: 'unknown' }),
+                resource: expect.objectContaining({
+                    organizationUuid: 'org-uuid-2',
+                    metadata: {
+                        basis: 'trusted_provisioner',
+                        signupMode: SignupMode.CLOSED,
+                        organizationUuid: 'org-uuid-2',
+                        provisionerSubject: SUBJECT,
+                        adminCount: ADMINS.length,
+                    },
+                }),
+            }),
+        );
+        expect(track).toHaveBeenCalledWith(
+            expect.objectContaining({
+                event: 'organization.created',
+                properties: {
+                    type: 'self-hosted',
+                    organizationId: 'org-uuid-2',
+                    organizationName: 'Acme',
+                    onboardingFlow: 'new',
+                },
+            }),
+        );
         expect(auditLogSpy).toHaveBeenCalledWith(
             expect.objectContaining({
                 action: 'user_created',
@@ -804,11 +884,8 @@ describe('ProvisioningService invited organizations', () => {
         },
     );
 
-    it.each<[string, Partial<ServiceOptions>]>([
-        ['one organization only', { allowMultiOrgs: false }],
-        ['no email', { canSendEmail: false }],
-    ])('refuses an instance with %s', async (_name, options) => {
-        const mocks = buildService(options);
+    it('refuses an instance with no email', async () => {
+        const mocks = buildService({ canSendEmail: false });
 
         await expect(provision(mocks)).rejects.toThrow(ForbiddenError);
         expect(mocks.managedSignInModel.claimTokenUse).not.toHaveBeenCalled();
@@ -898,53 +975,127 @@ describe('ProvisioningService invited organizations', () => {
         [ADMINS[0]]: { organizationUuid: null, verified: true },
     };
 
-    it.each<[string, (mocks: ReturnType<typeof buildService>) => void, number]>(
+    const expectNoEventsOrEmails = (mocks: ReturnType<typeof buildService>) => {
+        expect(auditLogSpy).not.toHaveBeenCalled();
+        expect(mocks.emailClient.sendInviteEmail).not.toHaveBeenCalled();
+    };
+
+    it.each<[string, (mocks: ReturnType<typeof buildService>) => void]>([
         [
-            [
-                'a user row',
-                (mocks) =>
-                    mocks.userModel.createPendingUser
-                        .mockResolvedValueOnce({ userUuid: 'new-1' })
-                        .mockRejectedValue(new Error('database unavailable')),
-                1,
-            ],
-            [
-                'a link row',
-                (mocks) =>
-                    mocks.inviteLinkModel.upsert.mockRejectedValue(
-                        new Error('database unavailable'),
-                    ),
-                1,
-            ],
-            [
-                'a membership',
-                (mocks) =>
-                    mocks.userModel.joinOrg.mockRejectedValue(
-                        new Error('database unavailable'),
-                    ),
-                0,
-            ],
+            'the organization',
+            (mocks) =>
+                mocks.organizationModel.create.mockRejectedValue(
+                    new Error('database unavailable'),
+                ),
         ],
-    )(
-        'cleans up when writing %s fails, keeping the joined account',
-        async (_name, breakIt, createdCount) => {
+        [
+            'the marker',
+            (mocks) =>
+                mocks.provisionedOrganizationModel.record.mockRejectedValue(
+                    new Error('database unavailable'),
+                ),
+        ],
+        [
+            'a user row',
+            (mocks) =>
+                mocks.userModel.createPendingUser
+                    .mockResolvedValueOnce({ userUuid: 'new-1' })
+                    .mockRejectedValue(new Error('database unavailable')),
+        ],
+        [
+            'a member record',
+            (mocks) =>
+                mocks.provisionedOrganizationModel.recordMember.mockRejectedValue(
+                    new Error('database unavailable'),
+                ),
+        ],
+        [
+            'a link row',
+            (mocks) =>
+                mocks.inviteLinkModel.upsert.mockRejectedValue(
+                    new Error('database unavailable'),
+                ),
+        ],
+        [
+            'a membership',
+            (mocks) =>
+                mocks.userModel.joinOrg.mockRejectedValue(
+                    new Error('database unavailable'),
+                ),
+        ],
+    ])(
+        'fails inside the transaction, recording nothing, when writing %s fails',
+        async (_name, breakIt) => {
             const mocks = buildService({ accounts: joinedFirst });
             breakIt(mocks);
+            const track = vi.spyOn(analyticsMock, 'track');
+            track.mockClear();
 
             await expect(provision(mocks)).rejects.toThrow(
                 'database unavailable',
             );
-            expect(
-                mocks.organizationModel.deleteOrgAndUsers,
-            ).toHaveBeenCalledWith('org-uuid-2', expect.any(Array));
-            const [[, removed]] = mocks.organizationModel.deleteOrgAndUsers.mock
-                .calls as unknown as [string, string[]][];
-            expect(removed).toHaveLength(createdCount);
-            expect(removed).not.toContain(`existing-${ADMINS[0]}`);
-            expect(mocks.userModel.delete).not.toHaveBeenCalled();
-            expect(mocks.emailClient.sendInviteEmail).not.toHaveBeenCalled();
+            await expect(
+                mocks.provisionedOrganizationModel.inTransaction.mock.results[0]
+                    .value,
+            ).rejects.toThrow('database unavailable');
+            expectNoEventsOrEmails(mocks);
+            expect(track).not.toHaveBeenCalled();
+            track.mockRestore();
         },
     );
+
+    it('creates admins in email order and lists them in request order', async () => {
+        const mocks = buildService();
+
+        const { admins } = await provision(mocks, {
+            adminEmails: ['grace@acme.com', 'ada@acme.com'],
+        });
+
+        expect(
+            mocks.userModel.createPendingUser.mock.calls.map(
+                ([, { email }]) => email,
+            ),
+        ).toEqual(['ada@acme.com', 'grace@acme.com']);
+        expect(admins.map(({ email }) => email)).toEqual([
+            'grace@acme.com',
+            'ada@acme.com',
+        ]);
+    });
+
+    it('still succeeds and sends invites when recording fails after the commit', async () => {
+        const mocks = buildService();
+        const track = vi
+            .spyOn(analyticsMock, 'track')
+            .mockImplementation(() => {
+                throw new Error('analytics unavailable');
+            });
+
+        await expect(provision(mocks)).resolves.toMatchObject({
+            organizationUuid: 'org-uuid-2',
+        });
+        expect(track).toHaveBeenCalled();
+        expect(mocks.emailClient.sendInviteEmail).toHaveBeenCalledTimes(
+            ADMINS.length,
+        );
+        track.mockRestore();
+    });
+
+    it('records events only after the transaction commits', async () => {
+        const mocks = buildService();
+        let auditedInside: number | undefined;
+        const { inTransaction } = mocks.provisionedOrganizationModel;
+        const run = inTransaction.getMockImplementation()!;
+        inTransaction.mockImplementation(async (fn) => {
+            await run(fn);
+            auditedInside = auditLogSpy.mock.calls.length;
+            throw new Error('commit failed');
+        });
+
+        await expect(provision(mocks)).rejects.toThrow('commit failed');
+
+        expect(auditedInside).toBe(0);
+        expectNoEventsOrEmails(mocks);
+    });
 
     const uniqueViolation = Object.assign(
         new DatabaseError('duplicate key', 0, 'error'),
@@ -1001,163 +1152,7 @@ describe('ProvisioningService invited organizations', () => {
 
         await expect(failure).rejects.toThrow(AlreadyExistsError);
         await expect(failure).rejects.not.toThrow('@');
-        expect(mocks.organizationModel.deleteOrgAndUsers).toHaveBeenCalledWith(
-            'org-uuid-2',
-            [`new-${ADMINS[0]}`],
-        );
-    });
-
-    it.each<[string, (mocks: ReturnType<typeof buildService>) => void]>([
-        [
-            'every email fails',
-            (mocks) =>
-                mocks.emailClient.sendInviteEmail.mockRejectedValue(
-                    new Error('rejected'),
-                ),
-        ],
-        [
-            'a write fails',
-            (mocks) =>
-                mocks.inviteLinkModel.upsert.mockRejectedValue(
-                    new Error('database unavailable'),
-                ),
-        ],
-        [
-            'a race is lost',
-            (mocks) =>
-                mocks.userModel.createPendingUser.mockRejectedValue(
-                    new ParameterError('Email already in use'),
-                ),
-        ],
-    ])(
-        'answers a server error when %s and clean-up fails too',
-        async (_name, breakIt) => {
-            const mocks = buildService();
-            const errorLog = vi.spyOn(Logger, 'error');
-            breakIt(mocks);
-            mocks.organizationModel.deleteOrgAndUsers.mockRejectedValue(
-                new Error('still unavailable'),
-            );
-
-            const failure = provision(mocks);
-
-            await expect(failure).rejects.toThrow(UnexpectedServerError);
-            await expect(failure).rejects.toMatchObject({ statusCode: 500 });
-            expect(errorLog).toHaveBeenCalledWith(
-                expect.stringContaining('org-uuid-2'),
-                expect.anything(),
-            );
-            errorLog.mockRestore();
-        },
-    );
-
-    const findOnCleanUp = (
-        mocks: ReturnType<typeof buildService>,
-        found: Pick<LightdashUser, 'userUuid' | 'organizationUuid'>,
-    ) => {
-        // Three look-ups before anything is written, then the clean-up's.
-        ADMINS.forEach(() =>
-            mocks.userModel.findUserByEmail.mockResolvedValueOnce(undefined),
-        );
-        mocks.userModel.findUserByEmail.mockResolvedValue(
-            found as LightdashUser,
-        );
-    };
-
-    it('removes a user whose row was written before the write failed', async () => {
-        const mocks = buildService();
-        mocks.userModel.createPendingUser.mockRejectedValue(
-            new Error('database unavailable'),
-        );
-        findOnCleanUp(mocks, {
-            userUuid: 'stranded',
-            organizationUuid: 'org-uuid-2',
-        });
-
-        await expect(provision(mocks)).rejects.toThrow('database unavailable');
-        expect(mocks.userModel.findUserByEmail).toHaveBeenLastCalledWith(
-            ADMINS[0],
-        );
-        expect(mocks.organizationModel.deleteOrgAndUsers).toHaveBeenCalledWith(
-            'org-uuid-2',
-            ['stranded'],
-        );
-    });
-
-    it.each([
-        ['is in another organization', 'someone-else', 'org-uuid-9'],
-        ['has no organization', 'someone-else', null],
-    ])(
-        'leaves alone a user at the failed address who %s',
-        async (_name, userUuid, organizationUuid) => {
-            const mocks = buildService();
-            mocks.userModel.createPendingUser.mockRejectedValue(
-                new Error('database unavailable'),
-            );
-            findOnCleanUp(mocks, {
-                userUuid,
-                organizationUuid: organizationUuid as string | undefined,
-            });
-
-            await expect(provision(mocks)).rejects.toThrow(
-                'database unavailable',
-            );
-            expect(
-                mocks.organizationModel.deleteOrgAndUsers,
-            ).toHaveBeenCalledWith('org-uuid-2', []);
-        },
-    );
-
-    it('keeps an existing account whose join was written before it failed', async () => {
-        const mocks = buildService({ accounts: joinedFirst });
-        mocks.userModel.joinOrg.mockRejectedValue(
-            new Error('database unavailable'),
-        );
-        mocks.userModel.findUserByEmail.mockImplementation(
-            async (email: string) =>
-                email === ADMINS[0]
-                    ? ({
-                          userUuid: `existing-${ADMINS[0]}`,
-                          organizationUuid:
-                              mocks.userModel.joinOrg.mock.calls.length > 0
-                                  ? 'org-uuid-2'
-                                  : null,
-                      } as unknown as LightdashUser)
-                    : undefined,
-        );
-
-        await expect(provision(mocks)).rejects.toThrow('database unavailable');
-        expect(mocks.organizationModel.deleteOrgAndUsers).toHaveBeenCalledWith(
-            'org-uuid-2',
-            [],
-        );
-    });
-
-    it('answers a server error when the clean-up cannot look the failed address up', async () => {
-        const mocks = buildService();
-        mocks.userModel.createPendingUser.mockRejectedValue(
-            new Error('database unavailable'),
-        );
-        ADMINS.forEach(() =>
-            mocks.userModel.findUserByEmail.mockResolvedValueOnce(undefined),
-        );
-        mocks.userModel.findUserByEmail.mockRejectedValue(
-            new Error('still unavailable'),
-        );
-
-        await expect(provision(mocks)).rejects.toThrow(UnexpectedServerError);
-    });
-
-    it('has nothing to clean up when the organization cannot be created', async () => {
-        const mocks = buildService();
-        mocks.organizationService.createOrgWithoutMembersForTrustedProvisioner.mockRejectedValue(
-            new Error('database unavailable'),
-        );
-
-        await expect(provision(mocks)).rejects.toThrow('database unavailable');
-        expect(
-            mocks.organizationModel.deleteOrgAndUsers,
-        ).not.toHaveBeenCalled();
+        expectNoEventsOrEmails(mocks);
     });
 
     it('keeps the organization when one email is delivered', async () => {
@@ -1173,24 +1168,67 @@ describe('ProvisioningService invited organizations', () => {
             false,
         ]);
         expect(
-            mocks.organizationModel.deleteOrgAndUsers,
+            mocks.provisionedOrganizationModel.removeUnclaimed,
         ).not.toHaveBeenCalled();
     });
 
-    it('removes everything it created when no email is delivered', async () => {
+    it.each<[UnclaimedRemoval]>([['removed'], ['not_found']])(
+        'answers that no email was sent when the removal says %s',
+        async (removal) => {
+            const mocks = buildService({ undeliverable: ADMINS });
+            mocks.provisionedOrganizationModel.removeUnclaimed.mockResolvedValue(
+                removal,
+            );
+
+            const failure = provision(mocks);
+
+            await expect(failure).rejects.toThrow(InviteEmailsNotSentError);
+            await expect(failure).rejects.toMatchObject({
+                name: 'InviteEmailsNotSentError',
+                statusCode: 502,
+            });
+            expect(
+                mocks.provisionedOrganizationModel.removeUnclaimed,
+            ).toHaveBeenCalledWith('org-uuid-2');
+
+            // Only a removal that happened is audited.
+            const audited = auditLogSpy.mock.calls.some(
+                ([event]) => event.action === 'organization_deleted',
+            );
+            expect(audited).toBe(removal === 'removed');
+        },
+    );
+
+    it('keeps an organization someone entered although every email failed', async () => {
         const mocks = buildService({ undeliverable: ADMINS });
-
-        const failure = provision(mocks);
-
-        await expect(failure).rejects.toThrow(InviteEmailsNotSentError);
-        await expect(failure).rejects.toMatchObject({
-            name: 'InviteEmailsNotSentError',
-            statusCode: 502,
-        });
-        expect(mocks.organizationModel.deleteOrgAndUsers).toHaveBeenCalledWith(
-            'org-uuid-2',
-            ADMINS.map((email) => `new-${email}`),
+        mocks.provisionedOrganizationModel.removeUnclaimed.mockResolvedValue(
+            'not_unclaimed',
         );
+        const warn = vi.spyOn(Logger, 'warn');
+
+        await expect(provision(mocks)).resolves.toMatchObject({
+            organizationUuid: 'org-uuid-2',
+            admins: ADMINS.map((email) => ({
+                email,
+                inviteEmailSent: false,
+            })),
+        });
+
+        const kept = warn.mock.calls.filter(([message]) =>
+            String(message).includes('kept organization'),
+        );
+        expect(kept).toHaveLength(1);
+        expect(JSON.stringify(kept)).not.toContain('@');
+        warn.mockRestore();
+    });
+
+    it('answers a server error when the unreached organization cannot be removed', async () => {
+        const mocks = buildService({ undeliverable: ADMINS });
+        mocks.provisionedOrganizationModel.removeUnclaimed.mockRejectedValue(
+            new Error('still unavailable'),
+        );
+
+        await expect(provision(mocks)).rejects.toThrow(UnexpectedServerError);
     });
 
     it('keeps the organization when someone joined and every email fails', async () => {
@@ -1207,8 +1245,452 @@ describe('ProvisioningService invited organizations', () => {
             ],
         });
         expect(
-            mocks.organizationModel.deleteOrgAndUsers,
+            mocks.provisionedOrganizationModel.removeUnclaimed,
         ).not.toHaveBeenCalled();
+    });
+});
+
+describe('ProvisioningService first organization', () => {
+    const INVITED = {
+        organizationName: 'Acme',
+        adminEmails: ['ada@acme.com', 'grace@acme.com'],
+    };
+    const oneOrg = (options: Partial<ServiceOptions> = {}) =>
+        buildService({ allowMultiOrgs: false, ...options });
+    const provision = async (
+        mocks: ReturnType<typeof buildService>,
+        replaceUnclaimedOrganizationUuid?: string,
+    ) =>
+        mocks.service.provisionInvitedOrganization(await signToken(), {
+            ...INVITED,
+            ...(replaceUnclaimedOrganizationUuid === undefined
+                ? {}
+                : { replaceUnclaimedOrganizationUuid }),
+        });
+    const expectNothingWrittenOrRemoved = (
+        mocks: ReturnType<typeof buildService>,
+    ) => {
+        expect(mocks.organizationModel.create).not.toHaveBeenCalled();
+        expect(
+            mocks.provisionedOrganizationModel.record,
+        ).not.toHaveBeenCalled();
+        expect(
+            mocks.provisionedOrganizationModel.removeUnclaimed,
+        ).not.toHaveBeenCalled();
+        expect(mocks.userModel.createPendingUser).not.toHaveBeenCalled();
+    };
+    afterEach(() => {
+        auditLogSpy.mockClear();
+    });
+
+    it('creates the first organization under the lock and records it', async () => {
+        const mocks = oneOrg();
+
+        await expect(provision(mocks)).resolves.toMatchObject({
+            organizationUuid: 'org-uuid-2',
+            replacedOrganizationUuid: null,
+        });
+        expect(
+            mocks.provisionedOrganizationModel.recordMember.mock.calls,
+        ).toEqual([
+            ['org-uuid-2', 'new-ada@acme.com'],
+            ['org-uuid-2', 'new-grace@acme.com'],
+        ]);
+
+        expect(mocks.provisionedOrganizationModel.record).toHaveBeenCalledWith(
+            'org-uuid-2',
+            SUBJECT,
+        );
+        expect(
+            mocks.provisionedOrganizationModel.withFirstOrganizationLock,
+        ).toHaveBeenCalledTimes(1);
+        expect(
+            mocks.provisionedOrganizationModel.removeUnclaimed,
+        ).not.toHaveBeenCalled();
+    });
+
+    it('answers 401 to a caller without a trusted token, whatever the state', async () => {
+        const mocks = oneOrg({ firstOrganization: { kind: 'claimed' } });
+
+        await expect(
+            mocks.service.provisionInvitedOrganization(null, INVITED),
+        ).rejects.toThrow(AuthorizationError);
+        await expect(
+            mocks.service.provisionInvitedOrganization(
+                await signToken({ sub: '999' }),
+                INVITED,
+            ),
+        ).rejects.toThrow(AuthorizationError);
+        expect(
+            mocks.provisionedOrganizationModel.getFirstOrganizationState,
+        ).not.toHaveBeenCalled();
+    });
+
+    it('refuses a claimed instance before validating the request or using the token', async () => {
+        const mocks = oneOrg({ firstOrganization: { kind: 'claimed' } });
+        const failure = mocks.service.provisionInvitedOrganization(
+            await signToken(),
+            { organizationName: '', adminEmails: [] },
+        );
+
+        await expect(failure).rejects.toThrow(OrganizationClaimedError);
+        await expect(failure).rejects.toMatchObject({
+            name: 'OrganizationClaimedError',
+            statusCode: 403,
+            data: {},
+        });
+        expect(mocks.managedSignInModel.claimTokenUse).not.toHaveBeenCalled();
+        expectNothingWrittenOrRemoved(mocks);
+    });
+
+    it.each([
+        ['names none', undefined],
+        ['names another one', OTHER_ORGANIZATION_UUID],
+    ])(
+        'keeps an unclaimed organization when the request %s',
+        async (_name, replaceUuid) => {
+            const mocks = oneOrg({ firstOrganization: UNCLAIMED });
+            const failure = provision(mocks, replaceUuid);
+
+            await expect(failure).rejects.toThrow(
+                UnclaimedOrganizationExistsError,
+            );
+            await expect(failure).rejects.toMatchObject({
+                name: 'UnclaimedOrganizationExistsError',
+                statusCode: 409,
+                data: {
+                    organizationUuid: OLD_ORGANIZATION_UUID,
+                    organizationCreatedAt: '2026-01-02T03:04:05.000Z',
+                },
+            });
+            expectNothingWrittenOrRemoved(mocks);
+        },
+    );
+
+    it('rejects an organization to replace that is not a uuid', async () => {
+        const mocks = oneOrg({ firstOrganization: UNCLAIMED });
+
+        await expect(provision(mocks, 'org-uuid-old')).rejects.toThrow(
+            ParameterError,
+        );
+        expect(mocks.managedSignInModel.claimTokenUse).not.toHaveBeenCalled();
+        expectNothingWrittenOrRemoved(mocks);
+    });
+
+    it('creates when the named organization is already gone', async () => {
+        const mocks = oneOrg();
+
+        await expect(
+            provision(mocks, OLD_ORGANIZATION_UUID),
+        ).resolves.toMatchObject({
+            organizationUuid: 'org-uuid-2',
+            replacedOrganizationUuid: null,
+        });
+        expect(
+            mocks.provisionedOrganizationModel.removeUnclaimed,
+        ).not.toHaveBeenCalled();
+    });
+
+    it('removes and audits the unclaimed organization, then creates', async () => {
+        const mocks = oneOrg({ firstOrganization: UNCLAIMED });
+
+        await expect(
+            provision(mocks, OLD_ORGANIZATION_UUID),
+        ).resolves.toMatchObject({
+            organizationUuid: 'org-uuid-2',
+            replacedOrganizationUuid: OLD_ORGANIZATION_UUID,
+        });
+
+        expect(
+            mocks.provisionedOrganizationModel.removeUnclaimed,
+        ).toHaveBeenCalledTimes(1);
+        expect(
+            mocks.provisionedOrganizationModel.removeUnclaimed,
+        ).toHaveBeenCalledWith(OLD_ORGANIZATION_UUID);
+        expect(auditLogSpy).toHaveBeenCalledWith(
+            expect.objectContaining({
+                action: 'organization_deleted',
+                status: 'allowed',
+                resource: expect.objectContaining({
+                    type: 'Organization',
+                    organizationUuid: OLD_ORGANIZATION_UUID,
+                    metadata: {
+                        basis: 'trusted_provisioner',
+                        signupMode: SignupMode.CLOSED,
+                        organizationUuid: OLD_ORGANIZATION_UUID,
+                        provisionerSubject: SUBJECT,
+                    },
+                }),
+            }),
+        );
+        expect(mocks.provisionedOrganizationModel.record).toHaveBeenCalledWith(
+            'org-uuid-2',
+            SUBJECT,
+        );
+    });
+
+    it('creates nothing when the organization is no longer unclaimed', async () => {
+        const mocks = oneOrg({ firstOrganization: UNCLAIMED });
+        mocks.provisionedOrganizationModel.removeUnclaimed.mockResolvedValue(
+            'not_unclaimed',
+        );
+
+        await expect(provision(mocks, OLD_ORGANIZATION_UUID)).rejects.toThrow(
+            OrganizationClaimedError,
+        );
+        expect(mocks.organizationModel.create).not.toHaveBeenCalled();
+        expect(auditLogSpy).not.toHaveBeenCalled();
+    });
+
+    it('reads the state again under the lock', async () => {
+        const mocks = oneOrg();
+        mocks.provisionedOrganizationModel.getFirstOrganizationState
+            .mockResolvedValueOnce({ kind: 'none' })
+            .mockResolvedValueOnce({ kind: 'claimed' });
+
+        await expect(provision(mocks, OLD_ORGANIZATION_UUID)).rejects.toThrow(
+            OrganizationClaimedError,
+        );
+        expectNothingWrittenOrRemoved(mocks);
+    });
+
+    it('records a joined admin before adding them', async () => {
+        const mocks = oneOrg({
+            accounts: {
+                'ada@acme.com': { organizationUuid: null, verified: true },
+            },
+        });
+
+        await provision(mocks);
+
+        const { recordMember } = mocks.provisionedOrganizationModel;
+        expect(recordMember.mock.calls).toEqual([
+            ['org-uuid-2', 'existing-ada@acme.com'],
+            ['org-uuid-2', 'new-grace@acme.com'],
+        ]);
+        expect(recordMember.mock.invocationCallOrder[0]).toBeLessThan(
+            mocks.userModel.joinOrg.mock.invocationCallOrder[0],
+        );
+    });
+
+    it('records no account that is replaced by a new one', async () => {
+        const mocks = oneOrg({
+            accounts: {
+                'ada@acme.com': { organizationUuid: null, verified: false },
+            },
+        });
+
+        await provision(mocks);
+
+        expect(
+            mocks.provisionedOrganizationModel.recordMember,
+        ).not.toHaveBeenCalledWith('org-uuid-2', 'existing-ada@acme.com');
+    });
+
+    it('creates nothing while another call holds the lock', async () => {
+        const mocks = oneOrg();
+        mocks.provisionedOrganizationModel.withFirstOrganizationLock.mockRejectedValue(
+            new AlreadyProcessingError(
+                'Another organization is being created on this instance',
+            ),
+        );
+
+        await expect(provision(mocks)).rejects.toMatchObject({
+            name: 'AlreadyProcessingError',
+            statusCode: 409,
+        });
+        expectNothingWrittenOrRemoved(mocks);
+    });
+
+    it('creates without an audit entry when the replaced one is already gone', async () => {
+        const mocks = oneOrg({ firstOrganization: UNCLAIMED });
+        mocks.provisionedOrganizationModel.removeUnclaimed.mockResolvedValue(
+            'not_found',
+        );
+
+        await expect(
+            provision(mocks, OLD_ORGANIZATION_UUID),
+        ).resolves.toMatchObject({ replacedOrganizationUuid: null });
+        expect(auditLogSpy).not.toHaveBeenCalledWith(
+            expect.objectContaining({ action: 'organization_deleted' }),
+        );
+    });
+
+    it('records no removal or creation when a write fails after the removal', async () => {
+        const mocks = oneOrg({ firstOrganization: UNCLAIMED });
+        mocks.userModel.createPendingUser.mockRejectedValue(
+            new Error('database unavailable'),
+        );
+
+        await expect(provision(mocks, OLD_ORGANIZATION_UUID)).rejects.toThrow(
+            'database unavailable',
+        );
+        expect(
+            mocks.provisionedOrganizationModel.removeUnclaimed,
+        ).toHaveBeenCalledWith(OLD_ORGANIZATION_UUID);
+        expect(auditLogSpy).not.toHaveBeenCalled();
+    });
+
+    it('looks the admins up after the removal, inside the transaction', async () => {
+        const mocks = oneOrg({ firstOrganization: UNCLAIMED });
+
+        await provision(mocks, OLD_ORGANIZATION_UUID);
+
+        const [removed] =
+            mocks.provisionedOrganizationModel.removeUnclaimed.mock
+                .invocationCallOrder;
+        expect(
+            mocks.provisionedOrganizationModel.inTransaction.mock
+                .invocationCallOrder[0],
+        ).toBeLessThan(removed);
+        expect(removed).toBeLessThan(
+            mocks.userModel.findUserByEmail.mock.invocationCallOrder[0],
+        );
+    });
+
+    const trackLock = (mocks: ReturnType<typeof buildService>) => {
+        const lock = { held: false };
+        mocks.provisionedOrganizationModel.withFirstOrganizationLock.mockImplementation(
+            async (fn) => {
+                lock.held = true;
+                try {
+                    return await fn();
+                } finally {
+                    lock.held = false;
+                }
+            },
+        );
+        return lock;
+    };
+
+    it('holds the lock while emails are sent and the unreached organization is removed', async () => {
+        const mocks = oneOrg();
+        const lock = trackLock(mocks);
+        const heldDuring: [string, boolean][] = [];
+        mocks.emailClient.sendInviteEmail.mockImplementation(async () => {
+            await new Promise((resolve) => {
+                setImmediate(resolve);
+            });
+            heldDuring.push(['email', lock.held]);
+            throw new Error('rejected');
+        });
+        mocks.provisionedOrganizationModel.removeUnclaimed.mockImplementation(
+            async () => {
+                heldDuring.push(['removal', lock.held]);
+                return 'removed';
+            },
+        );
+
+        await expect(provision(mocks)).rejects.toThrow(
+            InviteEmailsNotSentError,
+        );
+
+        expect(heldDuring).toEqual([
+            ['email', true],
+            ['email', true],
+            ['removal', true],
+        ]);
+        expect(lock.held).toBe(false);
+    });
+
+    it('keeps the replacement when every invite email fails', async () => {
+        const mocks = oneOrg({
+            firstOrganization: UNCLAIMED,
+            undeliverable: INVITED.adminEmails,
+        });
+        const warn = vi.spyOn(Logger, 'warn');
+        warn.mockClear();
+
+        await expect(
+            provision(mocks, OLD_ORGANIZATION_UUID),
+        ).resolves.toMatchObject({
+            organizationUuid: 'org-uuid-2',
+            replacedOrganizationUuid: OLD_ORGANIZATION_UUID,
+            admins: INVITED.adminEmails.map((email) => ({
+                email,
+                inviteEmailSent: false,
+            })),
+        });
+
+        expect(
+            mocks.provisionedOrganizationModel.removeUnclaimed.mock.calls,
+        ).toEqual([[OLD_ORGANIZATION_UUID]]);
+        const kept = warn.mock.calls.filter(([message]) =>
+            String(message).includes('kept organization org-uuid-2'),
+        );
+        expect(kept).toHaveLength(1);
+        expect(JSON.stringify(kept)).not.toContain('@');
+        warn.mockRestore();
+    });
+
+    it('can run again after every invite email failed', async () => {
+        const mocks = oneOrg();
+        mocks.emailClient.sendInviteEmail.mockRejectedValueOnce(
+            new Error('rejected'),
+        );
+        mocks.emailClient.sendInviteEmail.mockRejectedValueOnce(
+            new Error('rejected'),
+        );
+
+        await expect(provision(mocks)).rejects.toThrow(
+            InviteEmailsNotSentError,
+        );
+        expect(
+            mocks.provisionedOrganizationModel.removeUnclaimed,
+        ).toHaveBeenCalledTimes(1);
+        // A new token: one signed in the same second would read as reused.
+        await expect(
+            mocks.service.provisionInvitedOrganization(
+                await signToken({ issuedSecondsAgo: 1 }),
+                INVITED,
+            ),
+        ).resolves.toMatchObject({ organizationUuid: 'org-uuid-2' });
+    });
+
+    it.each([true, false])(
+        'is not found without reading the state when off (multi-org: %s)',
+        async (allowMultiOrgs) => {
+            const mocks = buildService({
+                allowMultiOrgs,
+                adminEmailDomains: null,
+                firstOrganization: { kind: 'claimed' },
+            });
+
+            await expect(provision(mocks)).rejects.toThrow(NotFoundError);
+            expect(
+                mocks.provisionedOrganizationModel.getFirstOrganizationState,
+            ).not.toHaveBeenCalled();
+        },
+    );
+
+    it('ignores the named organization on a multi-organization instance', async () => {
+        const mocks = buildService({ firstOrganization: { kind: 'claimed' } });
+
+        await expect(
+            provision(mocks, OLD_ORGANIZATION_UUID),
+        ).resolves.toMatchObject({
+            organizationUuid: 'org-uuid-2',
+            replacedOrganizationUuid: null,
+        });
+        const { getFirstOrganizationState, removeUnclaimed, record } =
+            mocks.provisionedOrganizationModel;
+        expect(getFirstOrganizationState).not.toHaveBeenCalled();
+        expect(removeUnclaimed).not.toHaveBeenCalled();
+        expect(
+            mocks.provisionedOrganizationModel.withFirstOrganizationLock,
+        ).not.toHaveBeenCalled();
+        expect(record).toHaveBeenCalledWith('org-uuid-2', SUBJECT);
+    });
+
+    it('keeps the owner route closed on a one-organization instance', async () => {
+        const mocks = oneOrg();
+
+        await expect(
+            mocks.service.provisionOrganization(await signToken(), REQUEST),
+        ).rejects.toThrow(
+            'This instance does not allow more than one organization',
+        );
+        expect(mocks.userModel.createUser).not.toHaveBeenCalled();
     });
 });
 

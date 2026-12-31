@@ -31,6 +31,7 @@ import { UsageHistoryBackfill } from '../analytics/eventStream/UsageHistoryBackf
 import { DEFAULT_DB_MAX_CONNECTIONS } from '../knexfile';
 import Logger from '../logging/logger';
 import { type AgentActionLogModel } from '../models/AgentActionLogModel';
+import { DEPRECATED_ROUTE_USAGE_RETENTION_DAYS } from '../models/DeprecatedRouteUsageModel/DeprecatedRouteUsageModel';
 import type { OAuth2Model } from '../models/OAuth2Model';
 import {
     type RetentionCleanupOptions,
@@ -184,9 +185,6 @@ class ForwardingWorkerEvents extends EventEmitter {
 
 // Fixed for now; the warehouse keeps the long history.
 const AI_USAGE_LEDGER_RETENTION_DAYS = 90;
-
-// Covers a monthly job and the 30 days admins are shown.
-const DEPRECATED_ROUTE_USAGE_RETENTION_DAYS = 35;
 
 export class SchedulerWorker extends SchedulerTask {
     runner: Runner | undefined;

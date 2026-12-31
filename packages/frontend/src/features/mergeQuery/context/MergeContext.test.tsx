@@ -1,10 +1,13 @@
 import {
     ChartType,
+    CustomFormatType,
     CustomDimensionType,
     DimensionType,
     FieldType,
+    FilterOperator,
     MergeJoinType,
     MetricType,
+    type AdditionalMetric,
     MergeQueryErrorKind,
     QueryHistoryStatus,
     type ApiError,
@@ -360,6 +363,425 @@ describe('MergeProvider', () => {
             dimensions: ['amount_size'],
         });
         expect(result.current.additionalSources[1].dimensions).toEqual([]);
+    });
+
+    describe('source custom metrics', () => {
+        const metric: AdditionalMetric = {
+            uuid: 'total-uuid',
+            name: 'total',
+            label: 'Total',
+            table: 'payments',
+            sql: '1',
+            type: MetricType.SUM,
+        };
+        const rule = {
+            id: 'total-rule',
+            target: { fieldId: 'payments_total' },
+            operator: FilterOperator.EQUALS,
+            values: [1],
+        };
+        const keep = {
+            ...rule,
+            id: 'keep',
+            target: { fieldId: 'payments_count' },
+        };
+        const format = { formatOptions: { type: CustomFormatType.PERCENT } };
+        const calculation = {
+            name: 'ratio',
+            displayName: 'Ratio',
+            sql: '${payments_2.payments_total}',
+        };
+        const setup = (selected: boolean) => {
+            const source = {
+                exploreName: 'payments',
+                metrics: selected
+                    ? ['payments_total', 'payments_count']
+                    : ['payments_count'],
+                dimensions: [],
+                additionalMetrics: [metric],
+                metricOverrides: {
+                    payments_total: format,
+                    payments_count: {},
+                },
+                filters: {
+                    metrics: {
+                        id: 'root',
+                        and: [keep, { id: 'nested', or: [rule] }],
+                    },
+                },
+            };
+            searchParams.set(
+                MERGE_URL_PARAM,
+                serializeMergeState({
+                    focus: { kind: 'source', sourceId: 'b' },
+                    primarySourceName: 'orders',
+                    additionalSources: [
+                        { ...source, id: 'b', name: 'payments_2' },
+                        { ...source, id: 'c', name: 'payments' },
+                    ],
+                    joinParts: [
+                        { fieldIdBySourceId: { a: 'day', b: 'day', c: 'day' } },
+                    ],
+                    joinType: MergeJoinType.FULL,
+                    repeatValuesSourceIds: [],
+                    tableCalculations: [calculation],
+                }),
+            );
+            return renderHook(() => useMerge(), { wrapper }).result;
+        };
+
+        it.each([true, false])(
+            'moves references on edit with selected=%s',
+            (selected) => {
+                const result = setup(selected);
+                const [owner, neighbor] = result.current.additionalSources;
+                const updated = { ...metric, name: 'net', table: 'orders' };
+
+                act(() =>
+                    result.current.updateSourceAdditionalMetric(
+                        'b',
+                        updated,
+                        'payments_total',
+                    ),
+                );
+
+                expect(result.current.additionalSources).toEqual([
+                    {
+                        ...owner,
+                        additionalMetrics: [updated],
+                        metrics: selected
+                            ? ['orders_net', 'payments_count']
+                            : ['payments_count'],
+                        metricOverrides: {
+                            orders_net: format,
+                            payments_count: {},
+                        },
+                        filters: {
+                            metrics: {
+                                id: 'root',
+                                and: [
+                                    keep,
+                                    {
+                                        id: 'nested',
+                                        or: [
+                                            {
+                                                ...rule,
+                                                target: {
+                                                    fieldId: 'orders_net',
+                                                },
+                                            },
+                                        ],
+                                    },
+                                ],
+                            },
+                        },
+                    },
+                    neighbor,
+                ]);
+                expect(
+                    result.current.additionalSources[1].filters.metrics,
+                ).toEqual({
+                    id: 'root',
+                    and: [keep, { id: 'nested', or: [rule] }],
+                });
+            },
+        );
+
+        it.each([null, undefined])(
+            'edits only the matching legacy metric with uuid=%s',
+            (uuid) => {
+                const { result } = renderHook(() => useMerge(), { wrapper });
+                const original = { ...metric, uuid };
+                const other = { ...original, name: 'other' };
+                act(() => result.current.addSource('b'));
+                act(() => {
+                    result.current.addSourceAdditionalMetric('b', original);
+                    result.current.addSourceAdditionalMetric('b', other);
+                });
+                const edited = { ...original, name: 'net' };
+
+                act(() =>
+                    result.current.updateSourceAdditionalMetric(
+                        'b',
+                        edited,
+                        'payments_total',
+                    ),
+                );
+
+                expect(result.current.additionalSources[0]).toMatchObject({
+                    additionalMetrics: [edited, other],
+                    metrics: ['payments_net', 'payments_other'],
+                });
+            },
+        );
+
+        it.each([true, false])(
+            'cleans up only the owner on delete with selected=%s',
+            (selected) => {
+                const result = setup(selected);
+                const [owner, neighbor] = result.current.additionalSources;
+
+                act(() =>
+                    result.current.removeSourceAdditionalMetric(
+                        'b',
+                        'payments_total',
+                    ),
+                );
+
+                expect(result.current.additionalSources).toEqual([
+                    {
+                        ...owner,
+                        additionalMetrics: [],
+                        metrics: ['payments_count'],
+                        metricOverrides: { payments_count: {} },
+                        filters: { metrics: { id: 'root', and: [keep] } },
+                    },
+                    neighbor,
+                ]);
+                expect(result.current.tableCalculations).toEqual([calculation]);
+            },
+        );
+    });
+
+    describe('source custom dimensions', () => {
+        const dimension: CustomSqlDimension = {
+            id: 'size',
+            name: 'Size',
+            table: 'payments',
+            type: CustomDimensionType.SQL,
+            sql: '1',
+            dimensionType: DimensionType.STRING,
+        };
+        const other = { ...dimension, id: 'other', name: 'Other' };
+        const rule = {
+            id: 'size-rule',
+            target: { fieldId: 'size' },
+            operator: FilterOperator.EQUALS,
+            values: ['1'],
+        };
+        const keep = { ...rule, id: 'keep', target: { fieldId: 'other' } };
+        const setup = (selected: boolean) => {
+            const source = {
+                exploreName: 'payments',
+                customDimensions: [dimension, other],
+                dimensions: selected ? ['size', 'other'] : ['other'],
+                metrics: [],
+                dimensionOverrides: { size: {}, other: {} },
+                filters: {
+                    dimensions: {
+                        id: 'root',
+                        and: [keep, { id: 'nested', or: [rule] }],
+                    },
+                },
+            };
+            searchParams.set(
+                MERGE_URL_PARAM,
+                serializeMergeState({
+                    focus: { kind: 'join' },
+                    primarySourceName: null,
+                    additionalSources: [
+                        { ...source, id: 'b' },
+                        { ...source, id: 'c' },
+                    ],
+                    joinParts: [
+                        {
+                            name: 'key',
+                            fieldIdBySourceId: {
+                                a: 'size',
+                                b: 'size',
+                                c: 'size',
+                            },
+                        },
+                        {
+                            name: 'second',
+                            fieldIdBySourceId: {
+                                a: 'other',
+                                b: 'other',
+                                c: 'other',
+                            },
+                        },
+                    ],
+                    joinType: MergeJoinType.FULL,
+                    repeatValuesSourceIds: ['b'],
+                    tableCalculations: [
+                        {
+                            name: 'ratio',
+                            displayName: 'Ratio',
+                            sql: '',
+                            formula: '=b_size / c_size',
+                        },
+                    ],
+                }),
+            );
+            return renderHook(() => useMerge(), { wrapper }).result;
+        };
+
+        it.each([true, false])(
+            'edits in place with selected=%s',
+            (selected) => {
+                const result = setup(selected);
+                const [owner, neighbor] = result.current.additionalSources;
+                const updated = { ...dimension, name: 'New size', sql: '2' };
+                act(() =>
+                    result.current.updateSourceCustomDimension('b', updated),
+                );
+                expect(result.current.additionalSources).toEqual([
+                    { ...owner, customDimensions: [updated, other] },
+                    neighbor,
+                ]);
+            },
+        );
+
+        it.each([true, false])(
+            'removes only the owner references with selected=%s',
+            (selected) => {
+                const result = setup(selected);
+                const {
+                    additionalSources: [owner, neighbor],
+                    joinParts,
+                    tableCalculations,
+                } = result.current;
+                act(() =>
+                    result.current.removeSourceCustomDimension('b', 'size'),
+                );
+                expect(result.current.additionalSources).toEqual([
+                    {
+                        ...owner,
+                        dimensions: ['other'],
+                        customDimensions: [other],
+                        dimensionOverrides: { other: {} },
+                        filters: { dimensions: { id: 'root', and: [keep] } },
+                    },
+                    neighbor,
+                ]);
+                expect(result.current.joinParts).toEqual([
+                    {
+                        name: 'key',
+                        fieldIdBySourceId: { a: 'size', b: false, c: 'size' },
+                    },
+                    joinParts[1],
+                ]);
+                expect(result.current.repeatValuesSourceIds).toEqual(['b']);
+                expect(tableCalculations).toHaveLength(1);
+                expect(result.current.tableCalculations).toEqual(
+                    tableCalculations,
+                );
+            },
+        );
+
+        it('clears only the first source across multiple join parts', () => {
+            const result = setup(true);
+            act(() =>
+                result.current.setJoinField(1, PRIMARY_SOURCE_ID, 'size'),
+            );
+            act(() =>
+                result.current.removeSourceCustomDimension(
+                    PRIMARY_SOURCE_ID,
+                    'size',
+                ),
+            );
+            expect(result.current.joinParts).toEqual([
+                {
+                    name: 'key',
+                    fieldIdBySourceId: { a: false, b: 'size', c: 'size' },
+                },
+                {
+                    name: 'second',
+                    fieldIdBySourceId: { a: false, b: 'other', c: 'other' },
+                },
+            ]);
+            act(() =>
+                result.current.setJoinField(0, PRIMARY_SOURCE_ID, 'other'),
+            );
+            expect(result.current.joinParts[0].fieldIdBySourceId.a).toBe(
+                'other',
+            );
+        });
+
+        it('keeps join parts when the deleted dimension is not mapped', () => {
+            const result = setup(true);
+            act(() => result.current.setJoinField(1, 'b', 'size'));
+            const { joinParts } = result.current;
+            act(() => result.current.removeSourceCustomDimension('b', 'other'));
+            expect(result.current.joinParts).toEqual(joinParts);
+        });
+
+        it('allows defaults in a merge started after the old key was deleted', () => {
+            const result = setup(true);
+            act(() => {
+                result.current.removeSource('b');
+                result.current.removeSource('c');
+            });
+            act(() =>
+                result.current.removeSourceCustomDimension(
+                    PRIMARY_SOURCE_ID,
+                    'size',
+                ),
+            );
+            act(() => result.current.addSource('b'));
+            expect(result.current.joinParts[0].fieldIdBySourceId).toEqual({
+                a: null,
+                b: null,
+            });
+        });
+
+        it('allows defaults on a replaced table or after starting a new merge', () => {
+            const result = setup(true);
+            act(() => result.current.removeSourceCustomDimension('b', 'size'));
+            act(() =>
+                result.current.removeSourceCustomDimension(
+                    PRIMARY_SOURCE_ID,
+                    'size',
+                ),
+            );
+            act(() => result.current.setSourceExplore('b', 'refunds', {}));
+            expect(result.current.joinParts[0].fieldIdBySourceId).toEqual({
+                a: false,
+                b: null,
+                c: 'size',
+            });
+            act(() => {
+                result.current.removeSource('b');
+                result.current.removeSource('c');
+            });
+            act(() => result.current.addSource('b'));
+            expect(result.current.joinParts[0].fieldIdBySourceId).toEqual({
+                a: null,
+                b: null,
+            });
+        });
+
+        it('clears the last dimension filter', () => {
+            const result = setup(false);
+            act(() =>
+                result.current.setSourceFilters('b', {
+                    dimensions: { id: 'root', and: [rule] },
+                }),
+            );
+            act(() => result.current.removeSourceCustomDimension('b', 'size'));
+            expect(
+                result.current.additionalSources[0].filters.dimensions,
+            ).toBeUndefined();
+        });
+
+        it.each([
+            ['missing', 'size'],
+            ['b', 'model'],
+        ])('ignores unknown source or definition %s/%s', (id, fieldId) => {
+            const result = setup(true);
+            act(() => result.current.setJoinField(0, 'b', fieldId));
+            const { additionalSources, joinParts } = result.current;
+            act(() =>
+                result.current.updateSourceCustomDimension(id, {
+                    ...dimension,
+                    id: fieldId,
+                    name: 'New',
+                }),
+            );
+            act(() => result.current.removeSourceCustomDimension(id, fieldId));
+            expect(result.current.additionalSources).toEqual(additionalSources);
+            expect(result.current.joinParts).toEqual(joinParts);
+        });
     });
 
     it('removes a middle source without changing the remaining keys, names or repeat flags', () => {

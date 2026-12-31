@@ -63,6 +63,8 @@ import VirtualizedTreeList from './TableTree/Virtualization/VirtualizedTreeList'
 export type ExploreTreeSelection = {
     activeFields: Set<string>;
     selectedDimensions: string[];
+    customDimensions: CustomDimension[];
+    additionalMetrics: AdditionalMetric[];
 };
 
 type ExploreTreeProps = {
@@ -112,14 +114,11 @@ const ExploreTreeComponent: FC<ExploreTreeProps> = ({
     const explorerActiveFields = useExplorerSelector(selectActiveFields);
     const explorerSelectedDimensions = useExplorerSelector(selectDimensions);
 
-    // Custom fields and "missing field" warnings describe the explorer's own
-    // query. Against another query's explore they would report that query's
-    // fields as missing, so they are empty whenever the selection is supplied.
     const additionalMetrics = selection
-        ? EMPTY_METRICS
+        ? selection.additionalMetrics
         : explorerAdditionalMetrics;
     const customDimensions = selection
-        ? EMPTY_DIMENSIONS
+        ? selection.customDimensions
         : explorerCustomDimensions;
     const missingCustomMetrics = selection
         ? EMPTY_METRICS
@@ -197,14 +196,26 @@ const ExploreTreeComponent: FC<ExploreTreeProps> = ({
             });
             const allFields = [
                 ...allValues,
-                ...additionalMetrics,
+                ...additionalMetrics.filter(
+                    (metric) => metric.table === table.name,
+                ),
             ].reduce<Records>((acc, item) => {
                 return { ...acc, [getItemId(item)]: item };
             }, {});
 
-            return getSearchResults(allFields, debouncedSearch);
+            // Searched apart: a custom dimension can share its id with a field
+            const tableCustomDimensions = Object.fromEntries(
+                customDimensions
+                    .filter((dim) => dim.table === table.name)
+                    .map((dim) => [getItemId(dim), dim]),
+            );
+
+            return [
+                ...getSearchResults(allFields, debouncedSearch),
+                ...getSearchResults(tableCustomDimensions, debouncedSearch),
+            ];
         },
-        [additionalMetrics, debouncedSearch],
+        [additionalMetrics, customDimensions, debouncedSearch],
     );
 
     useEffect(() => {

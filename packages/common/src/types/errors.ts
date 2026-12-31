@@ -634,6 +634,32 @@ export class InviteEmailsNotSentError extends LightdashError {
     }
 }
 
+export class OrganizationClaimedError extends LightdashError {
+    constructor() {
+        super({
+            message: 'This instance already has an organization in use',
+            name: 'OrganizationClaimedError',
+            statusCode: 403,
+            data: {},
+        });
+    }
+}
+
+export class UnclaimedOrganizationExistsError extends LightdashError {
+    constructor(organizationUuid: string, organizationCreatedAt: Date) {
+        super({
+            message:
+                'This instance has an organization that nobody has entered',
+            name: 'UnclaimedOrganizationExistsError',
+            statusCode: 409,
+            data: {
+                organizationUuid,
+                organizationCreatedAt: organizationCreatedAt.toISOString(),
+            },
+        });
+    }
+}
+
 export class AlreadyProcessingError extends LightdashError {
     constructor(message: string) {
         super({

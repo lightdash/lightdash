@@ -36,13 +36,10 @@ import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { type ValueOf } from 'type-fest';
 import {
     explorerActions,
-    selectAdditionalMetrics,
     selectMetricQuery,
-    selectTableName,
     useExplorerDispatch,
     useExplorerSelector,
 } from '../../../features/explorer/store';
-import { useMergeSafe } from '../../../features/mergeQuery/context/useMerge';
 import { useUpdateDashboardCustomMetric } from '../../../hooks/dashboard/useUpdateDashboardCustomMetric';
 import useToaster from '../../../hooks/toaster/useToaster';
 import { useExplore } from '../../../hooks/useExplore';
@@ -58,6 +55,7 @@ import MantineModal from '../../common/MantineModal';
 import { NumberInput } from '../../common/NumberInput';
 import { FormatForm } from '../FormatForm';
 import { FilterForm, type MetricFilterRuleWithFieldId } from './FilterForm';
+import { useCustomMetricTarget } from './hooks/useCustomMetricTarget';
 import { useDataForFiltersProvider } from './hooks/useDataForFiltersProvider';
 import RegistryImpactPreviewModal from './RegistryImpactPreviewModal';
 import {
@@ -83,21 +81,12 @@ export const CustomMetricModal = memo(() => {
     } = useExplorerSelector((state) => state.explorer.modals.additionalMetric);
 
     const dispatch = useExplorerDispatch();
-    const explorerAdditionalMetrics = useExplorerSelector(
-        selectAdditionalMetrics,
-    );
     const metricQuery = useExplorerSelector(selectMetricQuery);
-    const explorerTableName = useExplorerSelector(selectTableName);
-    const merge = useMergeSafe();
-    const mergeSource = mergeSourceId
-        ? merge?.additionalSources.find(({ id }) => id === mergeSourceId)
-        : undefined;
-    const additionalMetrics = mergeSourceId
-        ? (mergeSource?.additionalMetrics ?? EMPTY_ADDITIONAL_METRICS)
-        : explorerAdditionalMetrics;
-    const tableName = mergeSourceId
-        ? (mergeSource?.exploreName ?? undefined)
-        : explorerTableName;
+    const target = useCustomMetricTarget(mergeSourceId);
+    const mergeSource = target?.source;
+    const additionalMetrics =
+        target?.additionalMetrics ?? EMPTY_ADDITIONAL_METRICS;
+    const tableName = target?.exploreName;
 
     const { data: exploreData } = useExplore(tableName);
 
@@ -116,6 +105,7 @@ export const CustomMetricModal = memo(() => {
         affectedCharts: DashboardCustomMetricUpdateResult['affectedCharts'];
     } | null>(null);
     const isRegistryMetric =
+        !mergeSourceId &&
         !!isEditing &&
         isAdditionalMetric(item) &&
         (dashboardMetricIds?.has(getItemId(item)) ?? false);
@@ -554,15 +544,9 @@ export const CustomMetricModal = memo(() => {
                     return;
                 }
 
-                dispatch(
-                    explorerActions.editAdditionalMetric({
-                        additionalMetric: {
-                            ...item,
-                            ...data,
-                            ...updatedBaseDimensionName,
-                        },
-                        previousAdditionalMetricName: getItemId(item),
-                    }),
+                target?.editMetric(
+                    { ...item, ...data, ...updatedBaseDimensionName },
+                    getItemId(item),
                 );
                 showToastSuccess({
                     title:
@@ -584,11 +568,7 @@ export const CustomMetricModal = memo(() => {
                     percentile,
                     formatOptions: format,
                 });
-                if (mergeSourceId && mergeSource) {
-                    merge?.addSourceAdditionalMetric(mergeSourceId, newMetric);
-                } else if (!mergeSourceId) {
-                    dispatch(explorerActions.addAdditionalMetric(newMetric));
-                }
+                target?.addMetric(newMetric);
                 showToastSuccess({
                     title: 'Custom metric added successfully',
                 });
@@ -627,7 +607,7 @@ export const CustomMetricModal = memo(() => {
 
     const CUSTOM_METRIC_FORM_ID = 'custom-metric-form';
 
-    if (!isOpen || (mergeSourceId && !mergeSource)) {
+    if (!isOpen || !target) {
         return null;
     }
 

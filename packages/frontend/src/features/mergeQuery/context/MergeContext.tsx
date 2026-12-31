@@ -4,6 +4,8 @@ import {
     mergeCalculationReferencePattern,
     MergeJoinType,
     QueryHistoryStatus,
+    removeFieldFromFilterGroup,
+    updateFieldIdInFilters,
     type AdditionalMetric,
     type ApiCompiledMergeQueryResults,
     type ApiError,
@@ -18,6 +20,7 @@ import {
     type SavedMergeDefinition,
 } from '@lightdash/common';
 import { extractColumnRefs, parse } from '@lightdash/formula';
+import { mapKeys, omit } from 'es-toolkit/compat';
 import {
     useCallback,
     useLayoutEffect,
@@ -44,6 +47,7 @@ import {
     type SavedMergeChartRun,
 } from '../hooks/useMergeQuery';
 import {
+    DELETED_JOIN_FIELD,
     MergeContext,
     type MergeEditorSource,
     type MergeFocus,
@@ -237,6 +241,12 @@ export const MergeProvider: FC<
                     ...part,
                     fieldIdBySourceId: {
                         ...part.fieldIdBySourceId,
+                        // A new merge starts with a suggested key
+                        ...(additionalSources.length === 0 &&
+                        part.fieldIdBySourceId[PRIMARY_SOURCE_ID] ===
+                            DELETED_JOIN_FIELD
+                            ? { [PRIMARY_SOURCE_ID]: null }
+                            : {}),
                         [sourceId]: null,
                     },
                 })),
@@ -464,6 +474,75 @@ export const MergeProvider: FC<
         [],
     );
 
+    const updateSourceAdditionalMetric = useCallback(
+        (sourceId: string, metric: AdditionalMetric, previousId: string) => {
+            const newId = getItemId(metric);
+            setAdditionalSources((current) =>
+                current.map((source) => {
+                    if (source.id !== sourceId) return source;
+                    const additionalMetrics = source.additionalMetrics?.map(
+                        (candidate) =>
+                            getItemId(candidate) === previousId
+                                ? metric
+                                : candidate,
+                    );
+                    const metricFilters = structuredClone(
+                        source.filters.metrics,
+                    );
+                    updateFieldIdInFilters(metricFilters, previousId, newId);
+                    return {
+                        ...source,
+                        additionalMetrics,
+                        metrics: source.metrics.map((id) =>
+                            id === previousId ? newId : id,
+                        ),
+                        filters: { ...source.filters, metrics: metricFilters },
+                        metricOverrides:
+                            source.metricOverrides &&
+                            mapKeys(source.metricOverrides, (_, id) =>
+                                id === previousId ? newId : id,
+                            ),
+                    };
+                }),
+            );
+        },
+        [],
+    );
+
+    const removeSourceAdditionalMetric = useCallback(
+        (sourceId: string, metricId: string) => {
+            setAdditionalSources((current) =>
+                current.map((source) => {
+                    if (
+                        source.id !== sourceId ||
+                        !source.additionalMetrics?.some(
+                            (metric) => getItemId(metric) === metricId,
+                        )
+                    )
+                        return source;
+                    return {
+                        ...source,
+                        additionalMetrics: source.additionalMetrics.filter(
+                            (metric) => getItemId(metric) !== metricId,
+                        ),
+                        metrics: source.metrics.filter((id) => id !== metricId),
+                        filters: {
+                            ...source.filters,
+                            metrics: removeFieldFromFilterGroup(
+                                source.filters.metrics,
+                                metricId,
+                            ),
+                        },
+                        metricOverrides:
+                            source.metricOverrides &&
+                            omit(source.metricOverrides, metricId),
+                    };
+                }),
+            );
+        },
+        [],
+    );
+
     const addSourceCustomDimension = useCallback(
         (sourceId: string, customDimension: CustomDimension) => {
             const dimensionId = getItemId(customDimension);
@@ -486,6 +565,80 @@ export const MergeProvider: FC<
             );
         },
         [],
+    );
+
+    const updateSourceCustomDimension = useCallback(
+        (sourceId: string, customDimension: CustomDimension) => {
+            setAdditionalSources((current) =>
+                current.map((source) =>
+                    source.id === sourceId
+                        ? {
+                              ...source,
+                              customDimensions: source.customDimensions?.map(
+                                  (dim) =>
+                                      dim.id === customDimension.id
+                                          ? customDimension
+                                          : dim,
+                              ),
+                          }
+                        : source,
+                ),
+            );
+        },
+        [],
+    );
+
+    const removeSourceCustomDimension = useCallback(
+        (sourceId: string, dimensionId: string) => {
+            const owner = additionalSources.find(
+                (source) => source.id === sourceId,
+            );
+            if (
+                sourceId !== PRIMARY_SOURCE_ID &&
+                !owner?.customDimensions?.some((dim) => dim.id === dimensionId)
+            ) {
+                return;
+            }
+            setJoinParts((current) =>
+                current.map((part) =>
+                    part.fieldIdBySourceId[sourceId] === dimensionId
+                        ? {
+                              ...part,
+                              fieldIdBySourceId: {
+                                  ...part.fieldIdBySourceId,
+                                  [sourceId]: DELETED_JOIN_FIELD,
+                              },
+                          }
+                        : part,
+                ),
+            );
+            if (sourceId === PRIMARY_SOURCE_ID) return;
+            setAdditionalSources((current) =>
+                current.map((source) => {
+                    if (source.id !== sourceId) return source;
+                    return {
+                        ...source,
+                        customDimensions: source.customDimensions?.filter(
+                            (dim) => dim.id !== dimensionId,
+                        ),
+                        dimensions: source.dimensions.filter(
+                            (id) => id !== dimensionId,
+                        ),
+                        filters: {
+                            ...source.filters,
+                            dimensions: removeFieldFromFilterGroup(
+                                source.filters.dimensions,
+                                dimensionId,
+                            ),
+                        },
+                        dimensionOverrides:
+                            source.dimensionOverrides &&
+                            omit(source.dimensionOverrides, dimensionId),
+                    };
+                }),
+            );
+        },
+        [additionalSources],
     );
 
     const addTableCalculation = useCallback(
@@ -807,7 +960,11 @@ export const MergeProvider: FC<
             setRepeatValues,
             setSourceFilters,
             addSourceAdditionalMetric,
+            updateSourceAdditionalMetric,
+            removeSourceAdditionalMetric,
             addSourceCustomDimension,
+            updateSourceCustomDimension,
+            removeSourceCustomDimension,
             addTableCalculation,
             updateTableCalculation,
             removeTableCalculation,
@@ -847,7 +1004,11 @@ export const MergeProvider: FC<
             setRepeatValues,
             setSourceFilters,
             addSourceAdditionalMetric,
+            updateSourceAdditionalMetric,
+            removeSourceAdditionalMetric,
             addSourceCustomDimension,
+            updateSourceCustomDimension,
+            removeSourceCustomDimension,
             addTableCalculation,
             updateTableCalculation,
             removeTableCalculation,
