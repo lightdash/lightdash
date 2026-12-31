@@ -1174,6 +1174,7 @@ export class WarehouseClientFactory {
                 case WarehouseTypes.CLICKHOUSE:
                 case WarehouseTypes.ATHENA:
                 case WarehouseTypes.DUCKDB:
+                case WarehouseTypes.FABRIC:
                     credentialsWithOverrides = warehouseSshCredentials;
                     break;
                 default:

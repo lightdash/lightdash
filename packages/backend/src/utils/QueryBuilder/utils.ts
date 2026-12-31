@@ -28,6 +28,8 @@ import {
     getIntrinsicUserAttributeRegex,
     getItemId,
     getJoinedTables,
+    getLimitSql,
+    getSqlDialect,
     getSqlForTruncatedDate,
     getUserAttributeRegex,
     IntrinsicUserAttributes,
@@ -548,6 +550,7 @@ const getQuotedPattern = (adapterType: SupportedDbtAdapter): string => {
             return `${E_QUOTED}|${DOLLAR_QUOTED}|${ANSI_QUOTED}`;
         case SupportedDbtAdapter.TRINO:
         case SupportedDbtAdapter.ATHENA:
+        case SupportedDbtAdapter.FABRIC:
             return ANSI_QUOTED;
         case SupportedDbtAdapter.BIGQUERY:
             return `${TRIPLE_QUOTED}|${BACKSLASH_BACKTICK_QUOTED}|${BACKSLASH_QUOTED}`;
@@ -578,6 +581,7 @@ const getCommentPattern = (adapterType: SupportedDbtAdapter): string => {
         case SupportedDbtAdapter.REDSHIFT:
         case SupportedDbtAdapter.DATABRICKS:
         case SupportedDbtAdapter.SPARK:
+        case SupportedDbtAdapter.FABRIC:
             return `${DASH_COMMENT}|${NESTED_BLOCK_COMMENT}`;
         case SupportedDbtAdapter.CLICKHOUSE:
             return `${DASH_COMMENT}|${SLASH_COMMENT}|#[ !].*$|${NESTED_BLOCK_COMMENT}`;
@@ -708,6 +712,57 @@ export const removeCommentsAndOuterLimitOffset = (
     return restoreStringsFromPlaceholders(sqlWithoutLimit, placeholders);
 };
 
+const TRANSACT_SQL_FETCH =
+    /\boffset\s+(\d+)\s+rows?\s+fetch\s+(?:next|first)\s+(\d+)\s+rows?\s+only\s*$/i;
+
+// Drops everything nested in parentheses: subqueries, CTE bodies, OVER (...)
+const getOuterSql = (sqlWithoutStrings: string): string => {
+    let depth = 0;
+    let outer = '';
+    for (const char of sqlWithoutStrings) {
+        if (char === '(') depth += 1;
+        else if (char === ')') depth = Math.max(0, depth - 1);
+        else if (depth === 0) outer += char;
+    }
+    return outer;
+};
+
+// Transact-SQL limits with OFFSET/FETCH, which must follow an ORDER BY
+const applyTransactSqlLimit = (
+    sqlQuery: string,
+    limit: number,
+    adapterType: SupportedDbtAdapter,
+): string => {
+    const sql = removeComments(sqlQuery, adapterType)
+        .trim()
+        .replace(/;+$/g, '')
+        .trim();
+    const { sqlWithoutStrings, placeholders } = replaceStringsWithPlaceholders(
+        sql,
+        adapterType,
+    );
+    const existingFetch = sqlWithoutStrings.match(TRANSACT_SQL_FETCH);
+    if (existingFetch) {
+        const fetch = Math.min(Number(existingFetch[2]), limit);
+        return restoreStringsFromPlaceholders(
+            sqlWithoutStrings.replace(
+                TRANSACT_SQL_FETCH,
+                `OFFSET ${existingFetch[1]} ROWS FETCH NEXT ${fetch} ROWS ONLY`,
+            ),
+            placeholders,
+        );
+    }
+    const outerSql = getOuterSql(sqlWithoutStrings);
+    // TOP cannot be combined with OFFSET/FETCH, so a TOP query keeps its own limit
+    if (/\bselect\s+(?:distinct\s+|all\s+)?top\b/i.test(outerSql)) {
+        return sql;
+    }
+    const separator = sql.includes('--') ? '\n' : ' ';
+    return `${sql}${separator}${getLimitSql(adapterType, limit, {
+        hasOrderBy: /\border\s+by\b/i.test(outerSql),
+    })}`;
+};
+
 // Apply a limit (and optional offset) to a SQL query
 export const applyLimitToSqlQuery = ({
     sqlQuery,
@@ -727,6 +782,9 @@ export const applyLimitToSqlQuery = ({
     }
     if (limit === null) {
         return removeCommentsAndOuterLimitOffset(sqlQuery, adapterType);
+    }
+    if (getSqlDialect(adapterType).rowLimit === 'offsetFetch') {
+        return applyTransactSqlLimit(sqlQuery, limit, adapterType);
     }
     // get any existing outer limit and offset from the SQL query
     const existingLimitOffset = extractOuterLimitOffsetFromSQL(
@@ -759,20 +817,30 @@ export const getCustomSqlDimensionSql = ({
 }: {
     warehouseSqlBuilder: WarehouseSqlBuilder;
     customDimensions: CompiledCustomSqlDimension[] | undefined;
-}): { selects: Record<string, string>; tables: string[] } | undefined => {
+}):
+    | {
+          selects: Record<string, string>;
+          // Each select's expression without its alias, keyed like `selects`
+          selectExprs: Record<string, string>;
+          tables: string[];
+      }
+    | undefined => {
     if (customDimensions === undefined || customDimensions.length === 0) {
         return undefined;
     }
     const fieldQuoteChar = warehouseSqlBuilder.getFieldQuoteChar();
     const selects: Record<string, string> = {};
+    const selectExprs: Record<string, string> = {};
 
     customDimensions.forEach(({ id, compiledSql }) => {
         const quotedAlias = `${fieldQuoteChar}${id}${fieldQuoteChar}`;
-        selects[id] = `  (${compiledSql}) AS ${quotedAlias}`;
+        selectExprs[id] = `(${compiledSql})`;
+        selects[id] = `  ${selectExprs[id]} AS ${quotedAlias}`;
     });
 
     return {
         selects,
+        selectExprs,
         tables: customDimensions.flatMap((d) => d.tablesReferences),
     };
 };
@@ -798,6 +866,8 @@ export const getCustomBinDimensionSql = ({
           // Bare bin-label expressions (no AS alias), keyed by dimension id,
           // for use outside a SELECT list (e.g. join conditions).
           exprs: Record<string, string>;
+          // Every select's expression without its alias, keyed like `selects`
+          selectExprs: Record<string, string>;
       }
     | undefined => {
     const startOfWeek = warehouseSqlBuilder.getStartOfWeek();
@@ -893,6 +963,7 @@ export const getCustomBinDimensionSql = ({
     const tables: string[] = [];
     const selects: Record<string, string> = {};
     const exprs: Record<string, string> = {};
+    const selectExprs: Record<string, string> = {};
 
     customDimensions.forEach((customDimension) => {
         const dimension = getDimensionFromId({
@@ -935,8 +1006,11 @@ export const getCustomBinDimensionSql = ({
                 selects[dimensionId] =
                     `${widthBinExpr} AS ${quotedDimensionName}`;
 
+                selectExprs[dimensionId] = widthBinExpr;
+                selectExprs[orderDimensionId] =
+                    `FLOOR(${dimension.compiledSql} / ${width}) * ${width}`;
                 selects[orderDimensionId] =
-                    `FLOOR(${dimension.compiledSql} / ${width}) * ${width} AS ${quotedDimensionOrder}`;
+                    `${selectExprs[orderDimensionId]} AS ${quotedDimensionOrder}`;
                 break;
             case BinType.FIXED_NUMBER:
                 if (customDimension.binNumber <= 1) {
@@ -947,6 +1021,7 @@ export const getCustomBinDimensionSql = ({
                         `${cte}.max_id`,
                     );
                     exprs[dimensionId] = singleBinExpr;
+                    selectExprs[dimensionId] = singleBinExpr;
                     selects[dimensionId] =
                         `${singleBinExpr} AS ${quotedDimensionName}`;
                     break;
@@ -1009,9 +1084,11 @@ export const getCustomBinDimensionSql = ({
                     ...sortBinWhens,
                 ];
 
-                selects[orderDimensionId] = `CASE
+                selectExprs[dimensionId] = binCaseExpr;
+                selectExprs[orderDimensionId] = `CASE
                         ${sortWhens.join('\n')}
-                        END
+                        END`;
+                selects[orderDimensionId] = `${selectExprs[orderDimensionId]}
                         AS ${quotedDimensionOrder}`;
                 break;
             case BinType.CUSTOM_RANGE:
@@ -1043,9 +1120,11 @@ export const getCustomBinDimensionSql = ({
                     ...sortedRangeWhens,
                 ];
 
-                selects[orderDimensionId] = `CASE
+                selectExprs[dimensionId] = customRangeExpr;
+                selectExprs[orderDimensionId] = `CASE
                     ${sortedWhens.join('\n')}
-                    END
+                    END`;
+                selects[orderDimensionId] = `${selectExprs[orderDimensionId]}
                     AS ${quotedDimensionOrder}`;
                 break;
 
@@ -1067,11 +1146,14 @@ export const getCustomBinDimensionSql = ({
                 selects[dimensionId] =
                     `${customGroupExpr} AS ${quotedDimensionName}`;
 
-                selects[orderDimensionId] = `${getCustomGroupOrderSql({
+                selectExprs[dimensionId] = customGroupExpr;
+                selectExprs[orderDimensionId] = getCustomGroupOrderSql({
                     binGroups,
                     baseDimensionSql: dimension.compiledSql,
                     warehouseSqlBuilder,
-                })} AS ${quotedDimensionOrder}`;
+                });
+                selects[orderDimensionId] =
+                    `${selectExprs[orderDimensionId]} AS ${quotedDimensionOrder}`;
                 break;
 
             default:
@@ -1088,6 +1170,7 @@ export const getCustomBinDimensionSql = ({
         tables: [...new Set(tables)],
         selects,
         exprs,
+        selectExprs,
     };
 };
 

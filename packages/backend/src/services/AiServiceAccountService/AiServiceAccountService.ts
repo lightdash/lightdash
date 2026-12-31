@@ -681,6 +681,7 @@ export class AiServiceAccountService extends BaseService {
                                 return "SELECT\n  currentUser() AS principal,\n  getSetting('readonly') AS readonly,\n  getSetting('use_query_cache') AS use_query_cache";
                             case WarehouseTypes.BIGQUERY:
                             case WarehouseTypes.DUCKDB:
+                            case WarehouseTypes.FABRIC:
                                 return 'SELECT SESSION_USER() AS principal';
                             default:
                                 return assertUnreachable(
@@ -826,6 +827,7 @@ export class AiServiceAccountService extends BaseService {
                         return { principalArn: principal };
                     case WarehouseTypes.BIGQUERY:
                     case WarehouseTypes.DUCKDB:
+                    case WarehouseTypes.FABRIC:
                         return { principal };
                     default:
                         return assertUnreachable(

@@ -5566,6 +5566,7 @@ export class ProjectService
                     case WarehouseTypes.CLICKHOUSE:
                     case WarehouseTypes.ATHENA:
                     case WarehouseTypes.DUCKDB:
+                    case WarehouseTypes.FABRIC:
                         break;
                     default:
                         assertUnreachable(
@@ -15368,6 +15369,8 @@ export class ProjectService
                 return credentials.catalog;
             case WarehouseTypes.ATHENA:
                 return credentials.database; // Athena uses database as catalog name
+            case WarehouseTypes.FABRIC:
+                return credentials.database;
             case WarehouseTypes.DUCKDB:
                 if (
                     credentials.connectionType ===

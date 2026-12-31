@@ -89,6 +89,11 @@ const getCredentialsWithPlaceholders = (
                 ...credentials,
                 token: '',
             };
+        case WarehouseTypes.FABRIC:
+            return {
+                ...credentials,
+                clientSecret: '',
+            };
         default:
             return assertUnreachable(
                 credentials,

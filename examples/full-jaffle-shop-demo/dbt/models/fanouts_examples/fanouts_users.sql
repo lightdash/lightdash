@@ -4,7 +4,11 @@ select
     account_id,
     email,
     job_title,
+    {% if target.type == 'fabric' -%}
+    CAST(case when is_marketing_opted_in = 1 then 1 else 0 end AS BIT) as is_marketing_opted_in,
+    {%- else -%}
     case when is_marketing_opted_in = 1 then true else false end as is_marketing_opted_in,
+    {%- endif %}
     created_at,
     first_logged_in_at,
     -- the below cleans synthetically created data

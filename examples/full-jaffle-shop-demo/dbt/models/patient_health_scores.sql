@@ -27,7 +27,7 @@ latest_vitals as (
             *,
             row_number() over (partition by patient_id order by measurement_date desc) as rn
         from {{ ref('stg_health_vitals') }}
-    )
+    ){{ ' as ranked_vitals' if target.type == 'fabric' else '' }}
     where rn = 1
 ),
 {% else %}
@@ -50,9 +50,9 @@ patient_conditions as (
     select
         patient_id,
         count(*) as total_conditions,
-        count(case when chronic then 1 end) as chronic_conditions,
+        count(case when {{ is_true('chronic') }} then 1 end) as chronic_conditions,
         count(case when severity = 'Severe' then 1 end) as severe_conditions,
-        count(case when managed then 1 end) as managed_conditions,
+        count(case when {{ is_true('managed') }} then 1 end) as managed_conditions,
         {{ string_agg_distinct('condition_category') }} as condition_categories
     from conditions
     group by patient_id
@@ -64,7 +64,7 @@ patient_visits as (
         count(*) as total_visits,
         count(case when visit_type = 'Emergency' then 1 end) as emergency_visits,
         count(case when visit_type = 'Chronic Management' then 1 end) as chronic_management_visits,
-        count(case when follow_up_required then 1 end) as visits_requiring_followup,
+        count(case when {{ is_true('follow_up_required') }} then 1 end) as visits_requiring_followup,
         max(visit_date) as last_visit_date,
         avg(visit_cost) as avg_visit_cost,
         sum(visit_cost) as total_visit_cost

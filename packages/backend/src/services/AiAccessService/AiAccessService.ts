@@ -1355,6 +1355,7 @@ export class AiAccessService extends BaseService {
                     };
                     break;
                 case WarehouseTypes.DUCKDB:
+                case WarehouseTypes.FABRIC:
                     break;
                 default:
                     assertUnreachable(connection, 'Unknown warehouse type');

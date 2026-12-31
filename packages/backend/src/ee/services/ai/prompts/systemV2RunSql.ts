@@ -19,6 +19,8 @@ const WAREHOUSE_HINTS: Record<WarehouseTypes, string> = {
         'Athena SQL dialect (Presto-compatible). Use SEQUENCE() + UNNEST for arrays, approx_percentile for percentiles, regexp_like for regex.',
     [WarehouseTypes.DUCKDB]:
         'DuckDB SQL dialect (Postgres-compatible). Use generate_series, UNNEST for arrays, quantile_cont for medians, regexp_matches for regex. DuckLake-configured projects expose tables under an attached catalog and follow the project schema.',
+    [WarehouseTypes.FABRIC]:
+        'Microsoft Fabric Warehouse, Transact-SQL (T-SQL) dialect. There is no LIMIT: use SELECT TOP n, or ORDER BY ... OFFSET 0 ROWS FETCH NEXT n ROWS ONLY. Quote identifiers with double quotes or [square brackets]. GROUP BY must repeat the expressions, not column positions or aliases. There are no TRUE/FALSE literals: bit columns compare to 1/0. Use DATETRUNC, DATEPART, DATEADD and DATEDIFF for dates; datetime2 carries no time zone. Concatenate strings with CONCAT or +. The default collation is case-sensitive.',
 };
 
 type SqlWords = {

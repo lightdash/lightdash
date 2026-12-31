@@ -26,6 +26,7 @@ export const agentMarkerProbe = (
         case WarehouseTypes.CLICKHOUSE:
         case WarehouseTypes.TRINO:
         case WarehouseTypes.DUCKDB:
+        case WarehouseTypes.FABRIC:
             return { sql: 'SELECT 1', fallbackSql: null };
         default:
             return assertUnreachable(type, 'Unknown warehouse type');

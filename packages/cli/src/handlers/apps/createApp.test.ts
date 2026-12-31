@@ -222,7 +222,7 @@ describe('createAppHandler', () => {
             }),
         });
         expect(GlobalState.log).toHaveBeenCalledWith(
-            expect.stringContaining('react@19.2.5'),
+            expect.stringContaining('react@19.3.1'),
         );
         expect(GlobalState.log).toHaveBeenCalledWith(
             expect.stringContaining('⚠ Local package installation'),
@@ -446,7 +446,7 @@ describe('createAppHandler', () => {
         ).rejects.toThrow('Data app creation cancelled');
         expect(promptMock).toHaveBeenCalledTimes(1);
         expect(GlobalState.log).not.toHaveBeenCalledWith(
-            expect.stringContaining('react@19.2.5'),
+            expect.stringContaining('react@19.3.1'),
         );
     });
 

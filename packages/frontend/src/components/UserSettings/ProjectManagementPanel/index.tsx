@@ -80,6 +80,7 @@ const WAREHOUSE_LABELS: Record<WarehouseTypes, string> = {
     [WarehouseTypes.CLICKHOUSE]: 'ClickHouse',
     [WarehouseTypes.ATHENA]: 'Athena',
     [WarehouseTypes.DUCKDB]: 'DuckDB',
+    [WarehouseTypes.FABRIC]: 'Microsoft Fabric',
 };
 
 const CopyableCommand: FC<{ label: string; command: string }> = ({

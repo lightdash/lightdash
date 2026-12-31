@@ -10,6 +10,7 @@ import {
     type CreateDatabricksCredentials,
     type CreateDuckdbCredentials,
     type CreateDuckdbMotherduckCredentials,
+    type CreateFabricCredentials,
     type CreatePostgresCredentials,
     type CreateRedshiftCredentials,
     type CreateSnowflakeCredentials,
@@ -54,7 +55,8 @@ export type UserWarehouseCredentials = {
         | Pick<CreateBigqueryCredentials, 'type'>
         | Pick<CreateDatabricksCredentials, 'type'>
         | Pick<CreateAthenaCredentials, 'type' | 'accessKeyId'>
-        | Pick<CreateDuckdbCredentials, 'type'>;
+        | Pick<CreateDuckdbCredentials, 'type'>
+        | Pick<CreateFabricCredentials, 'type' | 'clientId'>;
     project: UserWarehouseCredentialsProject | null;
 };
 
@@ -124,7 +126,8 @@ export type UserWarehouseCredentialsWithSecrets = Pick<
               CreateAthenaCredentials,
               'type' | 'accessKeyId' | 'secretAccessKey'
           >
-        | Pick<CreateDuckdbMotherduckCredentials, 'type' | 'token'>;
+        | Pick<CreateDuckdbMotherduckCredentials, 'type' | 'token'>
+        | Pick<CreateFabricCredentials, 'type' | 'clientId' | 'clientSecret'>;
 };
 
 export type UpsertUserWarehouseCredentials = {

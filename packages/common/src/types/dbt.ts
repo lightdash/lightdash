@@ -50,6 +50,7 @@ export enum SupportedDbtAdapter {
     CLICKHOUSE = 'clickhouse',
     ATHENA = 'athena',
     SPARK = 'spark',
+    FABRIC = 'fabric',
 }
 
 export type DbtNodeConfig = {
@@ -429,6 +430,7 @@ export const normaliseModelDatabase = (
         case SupportedDbtAdapter.ATHENA:
         case SupportedDbtAdapter.REDSHIFT:
         case SupportedDbtAdapter.DUCKDB:
+        case SupportedDbtAdapter.FABRIC:
             if (model.database === null) {
                 throw new ParseError(
                     `Cannot parse dbt model '${model.unique_id}' because the database field has null value.`,

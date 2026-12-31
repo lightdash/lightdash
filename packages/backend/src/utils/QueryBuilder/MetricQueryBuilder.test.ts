@@ -1417,59 +1417,6 @@ describe('Query builder', () => {
         );
     });
 
-    describe('getNullsFirstLast static method', () => {
-        test('Should return empty string when nullsFirst is null', () => {
-            const sort = {
-                fieldId: 'test',
-                descending: false,
-                nullsFirst: undefined,
-            };
-            expect(MetricQueryBuilder.getNullsFirstLast(sort)).toBe('');
-        });
-
-        test('Should return " NULLS FIRST" when nullsFirst is true', () => {
-            const sort = {
-                fieldId: 'test',
-                descending: false,
-                nullsFirst: true,
-            };
-            expect(MetricQueryBuilder.getNullsFirstLast(sort)).toBe(
-                ' NULLS FIRST',
-            );
-        });
-
-        test('Should return " NULLS LAST" when nullsFirst is false', () => {
-            const sort = {
-                fieldId: 'test',
-                descending: false,
-                nullsFirst: false,
-            };
-            expect(MetricQueryBuilder.getNullsFirstLast(sort)).toBe(
-                ' NULLS LAST',
-            );
-        });
-
-        test('Should work correctly with descending sort', () => {
-            const sortFirst = {
-                fieldId: 'test',
-                descending: true,
-                nullsFirst: true,
-            };
-            const sortLast = {
-                fieldId: 'test',
-                descending: true,
-                nullsFirst: false,
-            };
-
-            expect(MetricQueryBuilder.getNullsFirstLast(sortFirst)).toBe(
-                ' NULLS FIRST',
-            );
-            expect(MetricQueryBuilder.getNullsFirstLast(sortLast)).toBe(
-                ' NULLS LAST',
-            );
-        });
-    });
-
     describe('nullsFirst in sort queries', () => {
         test('Should build query with NULLS FIRST on dimension', () => {
             const queryWithNullsFirst = buildQuery({

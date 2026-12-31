@@ -48,6 +48,7 @@ const WAREHOUSES: SelectedWarehouse[] = [
     WarehouseTypes.ATHENA,
     WarehouseTypes.TRINO,
     WarehouseTypes.DUCKDB,
+    WarehouseTypes.FABRIC,
 ];
 
 const POPULAR = new Set<SelectedWarehouse>(WAREHOUSES.slice(0, 4));

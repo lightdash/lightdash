@@ -8,37 +8,24 @@ export interface WarehouseConnection {
 }
 
 export async function createDuckDBConnection(): Promise<WarehouseConnection> {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const duckdb = require('duckdb');
-    const db = new duckdb.Database(':memory:');
-    const conn = db.connect();
-
-    const execute = (sql: string): Promise<Record<string, any>[]> =>
-        new Promise((resolve, reject) => {
-            conn.all(sql, (err: Error | null, rows: Record<string, any>[]) => {
-                if (err) reject(err);
-                else resolve(rows);
-            });
-        });
-
-    const run = (sql: string): Promise<void> =>
-        new Promise((resolve, reject) => {
-            conn.run(sql, (err: Error | null) => {
-                if (err) reject(err);
-                else resolve();
-            });
-        });
+    const { DuckDBInstance } = await import('@duckdb/node-api');
+    const db = await DuckDBInstance.create(':memory:');
+    const conn = await db.connect();
 
     return {
         dialect: 'duckdb',
-        execute,
+        async execute(sql: string) {
+            const reader = await conn.runAndReadAll(sql);
+            return reader.getRowObjectsJS();
+        },
         async seed(sql: string) {
             for (const stmt of splitSqlStatements(sql)) {
-                await run(stmt);
+                await conn.run(stmt);
             }
         },
         async close() {
-            db.close();
+            conn.closeSync();
+            db.closeSync();
         },
     };
 }

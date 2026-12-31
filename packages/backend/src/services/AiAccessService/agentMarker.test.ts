@@ -11,6 +11,7 @@ const levels: Record<WarehouseTypes, AiAgentMarkerLevel> = {
     [WarehouseTypes.CLICKHOUSE]: AiAgentMarkerLevel.IDENTIFY_ONLY,
     [WarehouseTypes.TRINO]: AiAgentMarkerLevel.REQUEST_BOUND,
     [WarehouseTypes.DUCKDB]: AiAgentMarkerLevel.NONE,
+    [WarehouseTypes.FABRIC]: AiAgentMarkerLevel.NONE,
 };
 
 describe('describeAgentMarker', () => {
@@ -18,7 +19,9 @@ describe('describeAgentMarker', () => {
         const marker = describeAgentMarker(type);
         expect(marker.level).toBe(levels[type]);
         expect(JSON.stringify(marker)).not.toContain('Lightdash');
-        expect(marker.signals.length > 0).toBe(type !== WarehouseTypes.DUCKDB);
+        expect(marker.signals.length > 0).toBe(
+            levels[type] !== AiAgentMarkerLevel.NONE,
+        );
         expect(marker.enforce !== null).toBe(
             [WarehouseTypes.SNOWFLAKE, WarehouseTypes.TRINO].includes(type),
         );

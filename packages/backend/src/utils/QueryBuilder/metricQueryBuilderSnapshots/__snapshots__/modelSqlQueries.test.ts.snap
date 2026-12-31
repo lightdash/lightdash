@@ -170,6 +170,40 @@ ORDER BY "table1_metric1" DESC
 LIMIT 10"
 `;
 
+exports[`user attributes and parameters in model SQL on fabric > ordinary values 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."tenant_1"."open" AS "table1"
+
+WHERE ((region IN ('EMEA', 'Côte d''Ivoire')
+AND owner = 'demo@lightdash.com'
+AND status = 'open'
+AND tag IN ('a', '100%')
+AND amount > 5
+AND day > CAST('2026-01-31' AS DATE)))
+GROUP BY "table1".shared
+ORDER BY "table1_metric1" DESC
+OFFSET 0 ROWS FETCH NEXT 10 ROWS ONLY"
+`;
+
+exports[`user attributes and parameters in model SQL on fabric > values that look like SQL comments or templates 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."tenant_1"."open" AS "table1"
+
+WHERE ((region IN ('A <--> B', '$$')
+AND owner = 'demo@lightdash.com'
+AND status = 'open'
+AND tag IN ('C /* d */ E', '{{ x }}')
+AND amount > 5
+AND day > CAST('2026-01-31' AS DATE)))
+GROUP BY "table1".shared
+ORDER BY "table1_metric1" DESC
+OFFSET 0 ROWS FETCH NEXT 10 ROWS ONLY"
+`;
+
 exports[`user attributes and parameters in model SQL on postgres > ordinary values 1`] = `
 "SELECT
   "table1".shared AS "table1_shared",

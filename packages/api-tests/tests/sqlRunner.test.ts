@@ -13,7 +13,9 @@ import {
     bigqueryWarehouseConfig,
     createProject,
     deleteProjectsByName,
+    fabricWarehouseConfig,
     hasBigqueryCredentials,
+    hasFabricCredentials,
 } from '../helpers/projects';
 import { uniqueName } from '../helpers/test-isolation';
 
@@ -103,6 +105,10 @@ if (hasBigqueryCredentials()) {
     warehouseEntries.push(['bigQuery', bigqueryWarehouseConfig()]);
 }
 
+if (hasFabricCredentials()) {
+    warehouseEntries.push(['fabric', fabricWarehouseConfig()]);
+}
+
 function getDatabaseDetails(
     warehouseConfig: Record<string, unknown>,
 ): [string, string] {
@@ -121,6 +127,11 @@ function getDatabaseDetails(
             return [
                 warehouseConfig.project as string,
                 warehouseConfig.dataset as string,
+            ];
+        case WarehouseTypes.FABRIC:
+            return [
+                warehouseConfig.database as string,
+                warehouseConfig.schema as string,
             ];
         case WarehouseTypes.REDSHIFT:
         case WarehouseTypes.POSTGRES:
@@ -226,9 +237,14 @@ for (const [warehouseName, warehouseConfig] of warehouseEntries) {
                     : `payment_id as "payment_id",
                 amount as "amount",
                 payment_method as "payment_method"`;
+            // Transact-SQL has no LIMIT clause
+            const rowLimit =
+                warehouseConfig.type === WarehouseTypes.FABRIC
+                    ? 'OFFSET 0 ROWS FETCH NEXT 2 ROWS ONLY'
+                    : 'LIMIT 2';
             const sql = `SELECT ${selectFields}
                          FROM ${database}.${schema}.payments
-                         ORDER BY payment_id asc LIMIT 2`;
+                         ORDER BY payment_id asc ${rowLimit}`;
 
             const runResp = await admin.post<any>(
                 `${apiV2Url}/projects/${projectUuid}/query/sql`,

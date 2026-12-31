@@ -130,6 +130,23 @@ ORDER BY "table1_dim1"
 LIMIT 5"
 `;
 
+exports[`formula table calculation query snapshots > preserves quoted helper-like text and replacement tokens on fabric 1`] = `
+"WITH metrics AS (
+SELECT
+  "table1".dim1 AS "table1_dim1",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."schema"."table1" AS "table1"
+
+GROUP BY "table1".dim1
+)
+SELECT
+  *,
+  'offset($\` || (SELECT 1) AS tc --, 0) offset_list(a, 0, 3) row() pivot_offset(a, 0)' AS "formula_tc"
+FROM metrics
+ORDER BY "table1_dim1"
+OFFSET 0 ROWS FETCH NEXT 5 ROWS ONLY"
+`;
+
 exports[`formula table calculation query snapshots > preserves quoted helper-like text and replacement tokens on postgres 1`] = `
 "WITH metrics AS (
 SELECT

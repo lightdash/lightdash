@@ -1,14 +1,27 @@
 {
   "schemaVersion": "2",
-  "version": "3.560.0",
-  "previousVersion": "3.559.0",
-  "releaseDate": "2026-12-23T06:18:44.827Z",
+  "version": "3.561.0",
+  "previousVersion": "3.560.0",
+  "releaseDate": "2026-12-23T09:22:36.578Z",
   "migrations": {
-    "present": false,
-    "count": 0,
-    "coreCount": 0,
+    "present": true,
+    "count": 1,
+    "coreCount": 1,
     "eeCount": 0,
-    "files": []
+    "files": [
+      {
+        "name": "20261223120000_add_fabric_warehouse_type.ts",
+        "edition": "core",
+        "tables": [
+          "warehouse_types"
+        ],
+        "heaviness": {
+          "locksTable": false,
+          "rewritesTable": false,
+          "scansTable": false
+        }
+      }
+    ]
   },
   "compatibility": {
     "rollingUpdateSafe": true,
@@ -17,11 +30,31 @@
   "api": {
     "rest": {
       "checked": true,
-      "breaking": false,
-      "changes": [],
-      "breakingCount": 0,
-      "advisories": [],
-      "advisoryCount": 0
+      "breaking": true,
+      "changes": [
+        "POST /api/v1/projects/preview-data-timezone — removed `subschema #1, subschema #2` from the request body `anyOf` list"
+      ],
+      "breakingCount": 1,
+      "advisories": [
+        "GET /api/v1/org/projects — added the new `fabric` enum value to the `results/items/warehouseType` response property for the response status `200`",
+        "GET /api/v1/projects/{projectUuid}/compile-logs — added the new `fabric` enum value to the `results/data/items/report/exploresWithErrors/items/allOf[#/components/schemas/Partial_Explore_]/targetDatabase` response property for the response status `200`",
+        "GET /api/v1/projects/{projectUuid}/compile-logs/job/{jobUuid} — added the new `fabric` enum value to the `results/log/report/exploresWithErrors/items/allOf[#/components/schemas/Partial_Explore_]/targetDatabase` response property for the response status `200`",
+        "GET /api/v1/projects/{projectUuid}/explores/{exploreId} — added the new `fabric` enum value to the `results/targetDatabase` response property for the response status `200`",
+        "GET /api/v1/projects/{projectUuid}/explores/{exploreId} — added the new `fabric` enum value to the `results/warehouseConnection/warehouseType` response property for the response status `200`",
+        "GET /api/v1/projects/{projectUuid}/semantic-studio/draft — added the new `fabric` enum value to the `results/models/items/explore/allOf[#/components/schemas/Explore]/targetDatabase` response property for the response status `200`",
+        "GET /api/v1/projects/{projectUuid}/semantic-studio/workspaces/{workspaceUuid}/draft — added the new `fabric` enum value to the `results/models/items/explore/allOf[#/components/schemas/Explore]/targetDatabase` response property for the response status `200`",
+        "GET /api/v2/org/agent-identity — added the new `fabric` enum value to the `results/rules/items/warehouseType` response property for the response status `200`",
+        "PUT /api/v2/org/agent-identity — added the new `fabric` enum value to the `results/rules/items/warehouseType` response property for the response status `200`",
+        "PUT /api/v2/org/agent-identity/{warehouseType} — added the new `fabric` enum value to the `results/warehouseType` response property for the response status `200`",
+        "GET /api/v2/projects/{projectUuid}/ai-access/capabilities — added the new `fabric` enum value to the `results/warehouseType` response property for the response status `200`",
+        "DELETE /api/v2/projects/{projectUuid}/ai-access/service-account — added the new `fabric` enum value to the `results/allOf[#/components/schemas/AiServiceAccountSlot]/warehouseType` response property for the response status `200`",
+        "DELETE /api/v2/projects/{projectUuid}/ai-access/service-account — added the new `service_principal` enum value to the `results/allOf[#/components/schemas/AiServiceAccountSlot]/method` response property for the response status `200`",
+        "GET /api/v2/projects/{projectUuid}/ai-access/service-account — added the new `fabric` enum value to the `results/allOf[#/components/schemas/AiServiceAccountSlot]/warehouseType` response property for the response status `200`",
+        "GET /api/v2/projects/{projectUuid}/ai-access/service-account — added the new `service_principal` enum value to the `results/allOf[#/components/schemas/AiServiceAccountSlot]/method` response property for the response status `200`",
+        "PUT /api/v2/projects/{projectUuid}/ai-access/service-account — added the new `fabric` enum value to the `results/allOf[#/components/schemas/AiServiceAccountSlot]/warehouseType` response property for the response status `200`",
+        "PUT /api/v2/projects/{projectUuid}/ai-access/service-account — added the new `service_principal` enum value to the `results/allOf[#/components/schemas/AiServiceAccountSlot]/method` response property for the response status `200`"
+      ],
+      "advisoryCount": 17
     },
     "mcp": {
       "checked": true,
@@ -42,5 +75,21 @@
     "requiredStops": []
   },
   "declaredBreaks": [],
-  "declaredAdvisories": []
+  "declaredAdvisories": [
+    {
+      "id": "fabric-warehouse-credentials-widen-data-timezone-preview",
+      "reason": "Adds Microsoft Fabric to the warehouse credentials union, so POST /api/v1/projects/preview-data-timezone also accepts Fabric credentials in its request body. The change only widens the request: every previously accepted body is still accepted and the response is unchanged. API diff tools report it as removed anyOf subschemas because the credentials union was regenerated. Only the web app's warehouse connection form calls this endpoint. During a rolling update an old browser tab or old API pod keeps sending and accepting the existing warehouse types and sees no difference; Fabric is not offered until the page is refreshed. No action is needed from operators or API clients.",
+      "requiredStop": false,
+      "impact": {
+        "kind": "no-external-callers",
+        "firstPartyOnly": "The Lightdash web app's warehouse connection form (the data timezone preview in useProject) is the only caller. Old tabs keep sending the existing warehouse types, which are still accepted, so they see no change until refresh.",
+        "covers": {
+          "rest": [
+            "POST /api/v1/projects/preview-data-timezone"
+          ],
+          "mcp": []
+        }
+      }
+    }
+  ]
 }

@@ -272,6 +272,7 @@ const ADAPTERS: Record<WarehouseTypes, SupportedDbtAdapter> = {
     [WarehouseTypes.CLICKHOUSE]: SupportedDbtAdapter.CLICKHOUSE,
     [WarehouseTypes.ATHENA]: SupportedDbtAdapter.ATHENA,
     [WarehouseTypes.DUCKDB]: SupportedDbtAdapter.DUCKDB,
+    [WarehouseTypes.FABRIC]: SupportedDbtAdapter.FABRIC,
 };
 
 export const buildExplore = (

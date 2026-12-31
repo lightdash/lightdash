@@ -65,7 +65,7 @@ final as (
         end as total_duration_hours,
         
         case 
-            when work_orders.sla_met then 1 
+            when {{ is_true('work_orders.sla_met') }} then 1 
             else 0 
         end as sla_met_binary,
         

@@ -2786,24 +2786,6 @@ SELECT * FROM group_by_query LIMIT 50`);
     });
 
     describe('NULLS FIRST/LAST handling', () => {
-        describe('getNullsFirstLast static method', () => {
-            test('Should return empty string when nullsFirst is undefined', () => {
-                expect(PivotQueryBuilder.getNullsFirstLast(undefined)).toBe('');
-            });
-
-            test('Should return NULLS FIRST when nullsFirst is true', () => {
-                expect(PivotQueryBuilder.getNullsFirstLast(true)).toBe(
-                    ' NULLS FIRST',
-                );
-            });
-
-            test('Should return NULLS LAST when nullsFirst is false', () => {
-                expect(PivotQueryBuilder.getNullsFirstLast(false)).toBe(
-                    ' NULLS LAST',
-                );
-            });
-        });
-
         test('Should include NULLS FIRST in simple query ORDER BY', () => {
             const pivotConfiguration = {
                 indexColumn: [{ reference: 'date', type: VizIndexType.TIME }],

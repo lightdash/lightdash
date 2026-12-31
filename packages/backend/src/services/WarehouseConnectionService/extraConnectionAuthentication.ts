@@ -107,6 +107,7 @@ export const shouldTestExtraCredentials = (
         case WarehouseTypes.ATHENA:
         case WarehouseTypes.DUCKDB:
         case WarehouseTypes.DATABRICKS:
+        case WarehouseTypes.FABRIC:
             return true;
         default:
             return assertUnreachable(credentials, 'Unknown warehouse type');

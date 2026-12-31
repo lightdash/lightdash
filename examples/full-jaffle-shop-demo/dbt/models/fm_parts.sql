@@ -17,7 +17,7 @@ final as (
         end as inventory_status,
         
         case 
-            when critical_part then 'Critical'
+            when {{ is_true('critical_part') }} then 'Critical'
             when stock_quantity <= min_stock_level then 'High Priority'
             else 'Standard'
         end as priority_level,

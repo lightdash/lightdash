@@ -146,6 +146,10 @@ const registry: Record<
             .strict(),
         secrets: empty,
     },
+    'warehouse:fabric:service_principal': {
+        identity: z.object({ clientId: text }).strict(),
+        secrets: z.object({ clientSecret: text }).strict(),
+    },
     'warehouse:duckdb:token': {
         identity: empty,
         secrets: z.object({ token: text }).strict(),

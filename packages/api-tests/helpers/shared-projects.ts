@@ -1,6 +1,6 @@
 import { inject } from 'vitest';
 import { ApiClient } from './api-client';
-import { waitForProjectRefresh } from './projects';
+import { hasFabricCredentials, waitForProjectRefresh } from './projects';
 
 /**
  * One project per credentialed remote warehouse, created and refreshed once
@@ -14,6 +14,32 @@ import { waitForProjectRefresh } from './projects';
 export const TIMEZONE_POSTGRES_PROJECT = 'timezone-postgres';
 export const TIMEZONE_BIGQUERY_PROJECT = 'timezone-bigquery';
 export const TIMEZONE_SNOWFLAKE_PROJECT = 'timezone-snowflake';
+
+export type QueryTimezoneTarget = {
+    warehouse: string;
+    sharedProject: string;
+    // Only the dedicated timezone projects may have their data timezone reset
+    resetsDataTimezone: boolean;
+};
+
+export function getQueryTimezoneTargets(): QueryTimezoneTarget[] {
+    return [
+        {
+            warehouse: 'postgres',
+            sharedProject: TIMEZONE_POSTGRES_PROJECT,
+            resetsDataTimezone: true,
+        },
+        ...(hasFabricCredentials()
+            ? [
+                  {
+                      warehouse: 'fabric',
+                      sharedProject: 'fabric',
+                      resetsDataTimezone: false,
+                  },
+              ]
+            : []),
+    ];
+}
 
 export type SharedWarehouseProject = {
     name: string;

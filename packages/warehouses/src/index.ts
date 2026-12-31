@@ -7,6 +7,11 @@ export * from './warehouseClients/BigqueryWarehouseClient';
 export * from './warehouseClients/DatabricksWarehouseClient';
 export * from './warehouseClients/DuckdbWarehouseClient';
 export {
+    FabricSqlBuilder,
+    FabricTypes,
+    FabricWarehouseClient,
+} from './warehouseClients/FabricWarehouseClient';
+export {
     AnalyticsQueryCancelledError,
     AnalyticsQueryError,
 } from './warehouseClients/AnalyticsQueryError';

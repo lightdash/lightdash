@@ -3,9 +3,9 @@ select
     deal_id,
     account_id,
     stage,
-    plan,
+    {{ reserved_column('plan') }},
     seats,
     amount,
-    date(created_date) as created_date
+    {% if target.type == 'fabric' %}CAST(created_date AS DATE){% else %}date(created_date){% endif %} as created_date
 from 
     {{ ref('deals_raw') }}

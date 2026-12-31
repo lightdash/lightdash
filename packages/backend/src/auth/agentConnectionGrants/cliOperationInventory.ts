@@ -298,13 +298,13 @@ export const CLI_GRANT_OPERATION_INVENTORY: readonly CliGrantOperationInventoryE
             ['apiV1Router GET /health'],
         ),
         allowed(
-            'handlers/dbt/getWarehouseClient.ts:88',
+            'handlers/dbt/getWarehouseClient.ts:89',
             'GET',
             '`/api/v1/projects/${projectUuid}/sqlRunner/fields?tableName=${tableName}&schemaName=${schemaName}&databaseName=${databaseName}`',
             ['SqlRunnerController.getTableFields'],
         ),
         refused(
-            'handlers/dbt/getWarehouseClient.ts:107',
+            'handlers/dbt/getWarehouseClient.ts:108',
             'POST',
             '`/api/v1/projects/${projectUuid}/sqlRunner/fields`',
             ['SqlRunnerController.getTablesFields'],

@@ -21,7 +21,7 @@ final as (
         
         -- Calculated fields
         case
-            when contracts.end_date < current_date then 'Expired'
+            when contracts.end_date < {{ today() }} then 'Expired'
             when contracts.end_date <= {{ add_days('current_date', 90) }} then 'Expiring Soon'
             when contracts.end_date <= {{ add_days('current_date', 180) }} then 'Renewal Period'
             else 'Active'

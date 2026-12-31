@@ -47,6 +47,8 @@ export const getVirtualViewWarehouseType = (
             return WarehouseTypes.CLICKHOUSE;
         case SupportedDbtAdapter.ATHENA:
             return WarehouseTypes.ATHENA;
+        case SupportedDbtAdapter.FABRIC:
+            return WarehouseTypes.FABRIC;
         default:
             return assertUnreachable(
                 adapterType,

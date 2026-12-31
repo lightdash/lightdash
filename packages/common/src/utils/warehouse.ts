@@ -41,6 +41,7 @@ export const getConnectionDefaults = (
             };
         case WarehouseTypes.SNOWFLAKE:
         case WarehouseTypes.ATHENA:
+        case WarehouseTypes.FABRIC:
             return {
                 database: nonEmpty(credentials.database),
                 schema: nonEmpty(credentials.schema),
@@ -137,6 +138,7 @@ export const getFieldQuoteChar = (
             case WarehouseTypes.CLICKHOUSE:
             case WarehouseTypes.ATHENA:
             case WarehouseTypes.DUCKDB:
+            case WarehouseTypes.FABRIC:
                 return '"';
             default:
                 return assertUnreachable(
@@ -204,6 +206,12 @@ export const getAggregatedField = (
             if (aggregation === VizAggregationOptions.ANY) {
                 // ClickHouse uses any() function for ANY_VALUE equivalent
                 return `any(${quotedReference})`;
+            }
+            break;
+        case SupportedDbtAdapter.FABRIC:
+            if (aggregation === VizAggregationOptions.ANY) {
+                // T-SQL has no ANY_VALUE; MAX picks one value per group
+                return `MAX(${quotedReference})`;
             }
             break;
         default:

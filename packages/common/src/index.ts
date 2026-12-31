@@ -246,6 +246,7 @@ export {
     DuckdbConnectionType,
     DucklakeCatalogType,
     DucklakeDataPathType,
+    FabricAuthenticationType,
     getColumnTimezone,
     getDbtEnvironmentVariableKeyError,
     getDbtVersionSupportedWarehouses,
@@ -309,6 +310,7 @@ export type {
     CreateDuckdbDucklakeCredentials,
     CreateDuckdbEmbeddedCredentials,
     CreateDuckdbMotherduckCredentials,
+    CreateFabricCredentials,
     CreateDucklakeCatalog,
     CreateDucklakeCatalogDuckdb,
     CreateDucklakeCatalogPostgres,
@@ -354,6 +356,7 @@ export type {
     DucklakeDataPathGcs,
     DucklakeDataPathLocal,
     DucklakeDataPathS3,
+    FabricCredentials,
     IdContentMapping,
     PostgresCredentials,
     PreviewContentMapping,
@@ -506,6 +509,7 @@ export * from './utils/resolveQueryTimezone';
 export * from './utils/externalSourceExplore';
 export * from './utils/virtualView';
 export * from './utils/warehouse';
+export * from './utils/warehouseDialect';
 export * from './utils/warehouseLocation';
 export * from './utils/duckdbCredentials';
 export * from './utils/queryCostEstimate';

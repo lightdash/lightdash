@@ -24,15 +24,15 @@ final as (
 
         -- Check if subscription is current (active and not expired)
         case
-            when source.active and {{ cast_date('source.end_date') }} > current_date then 'Current'
-            when source.active and {{ cast_date('source.end_date') }} <= current_date then 'Expired'
-            when not source.active then 'Cancelled'
+            when {{ is_true('source.active') }} and {{ cast_date('source.end_date') }} > {{ today() }} then 'Current'
+            when {{ is_true('source.active') }} and {{ cast_date('source.end_date') }} <= {{ today() }} then 'Expired'
+            when {{ is_false('source.active') }} then 'Cancelled'
             else 'Unknown'
         end as subscription_status,
 
         -- Calculate months remaining (for active subscriptions)
         case
-            when source.active and {{ cast_date('source.end_date') }} > current_date
+            when {{ is_true('source.active') }} and {{ cast_date('source.end_date') }} > {{ today() }}
             then round({{ date_diff_days('source.end_date', 'current_date') }} / 30.0, 1)
             else 0
         end as months_remaining,

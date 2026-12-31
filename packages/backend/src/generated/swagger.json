@@ -24089,7 +24089,8 @@
                     "trino",
                     "clickhouse",
                     "athena",
-                    "spark"
+                    "spark",
+                    "fabric"
                 ],
                 "type": "string"
             },
@@ -56587,7 +56588,8 @@
                     "trino",
                     "clickhouse",
                     "athena",
-                    "duckdb"
+                    "duckdb",
+                    "fabric"
                 ],
                 "type": "string"
             },
@@ -58004,6 +58006,76 @@
                     }
                 ]
             },
+            "WarehouseTypes.FABRIC": {
+                "enum": ["fabric"],
+                "type": "string"
+            },
+            "FabricAuthenticationType": {
+                "enum": ["service_principal"],
+                "type": "string"
+            },
+            "CreateFabricCredentials": {
+                "properties": {
+                    "timeoutSeconds": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "dataTimezone": {
+                        "type": "string"
+                    },
+                    "startOfWeek": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/WeekDay"
+                            }
+                        ],
+                        "nullable": true
+                    },
+                    "requireUserCredentials": {
+                        "type": "boolean"
+                    },
+                    "clientSecret": {
+                        "type": "string"
+                    },
+                    "clientId": {
+                        "type": "string"
+                    },
+                    "tenantId": {
+                        "type": "string"
+                    },
+                    "authenticationType": {
+                        "$ref": "#/components/schemas/FabricAuthenticationType"
+                    },
+                    "schema": {
+                        "type": "string"
+                    },
+                    "database": {
+                        "type": "string"
+                    },
+                    "port": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "host": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "$ref": "#/components/schemas/WarehouseTypes.FABRIC"
+                    }
+                },
+                "required": [
+                    "clientSecret",
+                    "clientId",
+                    "tenantId",
+                    "authenticationType",
+                    "schema",
+                    "database",
+                    "port",
+                    "host",
+                    "type"
+                ],
+                "type": "object"
+            },
             "CreateWarehouseCredentials": {
                 "anyOf": [
                     {
@@ -58032,6 +58104,9 @@
                     },
                     {
                         "$ref": "#/components/schemas/CreateDuckdbCredentials"
+                    },
+                    {
+                        "$ref": "#/components/schemas/CreateFabricCredentials"
                     }
                 ]
             },
@@ -59121,6 +59196,72 @@
                     }
                 ]
             },
+            "Pick_CreateFabricCredentials.Exclude_keyofCreateFabricCredentials.SensitiveCredentialsFieldNames__": {
+                "properties": {
+                    "type": {
+                        "$ref": "#/components/schemas/WarehouseTypes.FABRIC"
+                    },
+                    "clientId": {
+                        "type": "string"
+                    },
+                    "requireUserCredentials": {
+                        "type": "boolean"
+                    },
+                    "authenticationType": {
+                        "$ref": "#/components/schemas/FabricAuthenticationType"
+                    },
+                    "database": {
+                        "type": "string"
+                    },
+                    "schema": {
+                        "type": "string"
+                    },
+                    "startOfWeek": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/WeekDay"
+                            }
+                        ],
+                        "nullable": true
+                    },
+                    "dataTimezone": {
+                        "type": "string"
+                    },
+                    "timeoutSeconds": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "host": {
+                        "type": "string"
+                    },
+                    "port": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "tenantId": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "type",
+                    "clientId",
+                    "authenticationType",
+                    "database",
+                    "schema",
+                    "host",
+                    "port",
+                    "tenantId"
+                ],
+                "type": "object",
+                "description": "From T, pick a set of properties whose keys are in the union K"
+            },
+            "Omit_CreateFabricCredentials.SensitiveCredentialsFieldNames_": {
+                "$ref": "#/components/schemas/Pick_CreateFabricCredentials.Exclude_keyofCreateFabricCredentials.SensitiveCredentialsFieldNames__",
+                "description": "Construct a type with the properties of T except for those in type K."
+            },
+            "FabricCredentials": {
+                "$ref": "#/components/schemas/Omit_CreateFabricCredentials.SensitiveCredentialsFieldNames_"
+            },
             "WarehouseCredentials": {
                 "anyOf": [
                     {
@@ -59149,6 +59290,9 @@
                     },
                     {
                         "$ref": "#/components/schemas/DuckdbCredentials"
+                    },
+                    {
+                        "$ref": "#/components/schemas/FabricCredentials"
                     }
                 ]
             },
@@ -59408,6 +59552,21 @@
                     }
                 ]
             },
+            "Partial_CreateFabricCredentials_": {
+                "properties": {},
+                "type": "object",
+                "description": "Make all properties in T optional"
+            },
+            "WithOptionalSecrets_CreateFabricCredentials_": {
+                "allOf": [
+                    {
+                        "$ref": "#/components/schemas/Omit_CreateFabricCredentials.SensitiveCredentialsFieldNames_"
+                    },
+                    {
+                        "$ref": "#/components/schemas/Partial_CreateFabricCredentials_"
+                    }
+                ]
+            },
             "CreateWarehouseCredentialsWithOptionalSecrets": {
                 "anyOf": [
                     {
@@ -59445,6 +59604,9 @@
                     },
                     {
                         "$ref": "#/components/schemas/WithOptionalSecrets_DuckdbAnalyticsCredentials_"
+                    },
+                    {
+                        "$ref": "#/components/schemas/WithOptionalSecrets_CreateFabricCredentials_"
                     }
                 ]
             },
@@ -59582,6 +59744,19 @@
                 "type": "object",
                 "description": "From T, pick a set of properties whose keys are in the union K"
             },
+            "Pick_CreateFabricCredentials.type-or-clientId_": {
+                "properties": {
+                    "type": {
+                        "$ref": "#/components/schemas/WarehouseTypes.FABRIC"
+                    },
+                    "clientId": {
+                        "type": "string"
+                    }
+                },
+                "required": ["type", "clientId"],
+                "type": "object",
+                "description": "From T, pick a set of properties whose keys are in the union K"
+            },
             "UserWarehouseCredentialsProject": {
                 "properties": {
                     "type": {
@@ -59629,6 +59804,9 @@
                             },
                             {
                                 "$ref": "#/components/schemas/Pick_CreateDuckdbCredentials.type_"
+                            },
+                            {
+                                "$ref": "#/components/schemas/Pick_CreateFabricCredentials.type-or-clientId_"
                             }
                         ]
                     },
@@ -61172,6 +61350,9 @@
                             },
                             {
                                 "$ref": "#/components/schemas/Pick_CreateDuckdbCredentials.type_"
+                            },
+                            {
+                                "$ref": "#/components/schemas/Pick_CreateFabricCredentials.type-or-clientId_"
                             }
                         ]
                     },
@@ -61445,6 +61626,22 @@
                 "type": "object",
                 "description": "From T, pick a set of properties whose keys are in the union K"
             },
+            "Pick_CreateFabricCredentials.type-or-clientId-or-clientSecret_": {
+                "properties": {
+                    "type": {
+                        "$ref": "#/components/schemas/WarehouseTypes.FABRIC"
+                    },
+                    "clientId": {
+                        "type": "string"
+                    },
+                    "clientSecret": {
+                        "type": "string"
+                    }
+                },
+                "required": ["type", "clientId", "clientSecret"],
+                "type": "object",
+                "description": "From T, pick a set of properties whose keys are in the union K"
+            },
             "UpsertUserWarehouseCredentials": {
                 "properties": {
                     "credentials": {
@@ -61488,6 +61685,9 @@
                             },
                             {
                                 "$ref": "#/components/schemas/Pick_CreateDuckdbMotherduckCredentials.type-or-token_"
+                            },
+                            {
+                                "$ref": "#/components/schemas/Pick_CreateFabricCredentials.type-or-clientId-or-clientSecret_"
                             }
                         ]
                     },
@@ -83734,7 +83934,8 @@
                     "access_key",
                     "iam_role",
                     "web_identity",
-                    "token"
+                    "token",
+                    "service_principal"
                 ]
             },
             "AiServiceAccountSlot": {
@@ -84772,7 +84973,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.560.0",
+        "version": "3.561.0",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"

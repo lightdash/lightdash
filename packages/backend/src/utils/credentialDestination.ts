@@ -209,6 +209,8 @@ const getWarehouseCredentialDestination = (
             ];
         case WarehouseTypes.ATHENA:
             return [normalizeCredentialHost(config.region)];
+        case WarehouseTypes.FABRIC:
+            return [normalizeCredentialHost(config.host), config.port];
         case WarehouseTypes.DUCKDB:
             if (config.connectionType === DuckdbConnectionType.DUCKLAKE) {
                 return [
@@ -252,6 +254,7 @@ const getWarehouseCredentialTransport = (
         case WarehouseTypes.CLICKHOUSE:
         case WarehouseTypes.ATHENA:
         case WarehouseTypes.DUCKDB:
+        case WarehouseTypes.FABRIC:
             return [];
         default:
             return assertUnreachable(config, 'Unknown warehouse type');

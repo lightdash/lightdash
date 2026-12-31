@@ -1,3 +1,7 @@
+## [3.561.0] (2026-12-23)
+
+- feat: add microsoft fabric warehouse
+
 ## [3.560.0] (2026-12-23)
 
 - fix(oauth): export zero baselines for dynamic approval metrics

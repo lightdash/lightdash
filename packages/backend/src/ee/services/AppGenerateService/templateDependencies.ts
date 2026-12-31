@@ -25,7 +25,7 @@ export const TEMPLATE_DEV_DEPENDENCIES: Record<string, string> = {
     postcss: '8.5.25',
     tailwindcss: '3.4.17',
     typescript: '7.0.2',
-    vite: '8.1.6',
+    vite: '8.1.7',
 };
 
 // Copy of sandboxes/data-apps/template/package.json `dependencies` — the
@@ -48,7 +48,7 @@ export const TEMPLATE_DEPENDENCIES: Record<string, string> = {
     '@radix-ui/react-switch': '1.3.3',
     '@radix-ui/react-tabs': '1.1.13',
     '@radix-ui/react-tooltip': '1.2.8',
-    '@tanstack/react-query': '5.64.2',
+    '@tanstack/react-query': '5.108.4',
     '@tanstack/react-table': '8.21.3',
     '@tanstack/react-virtual': '3.13.23',
     'class-variance-authority': '0.7.1',
@@ -60,10 +60,10 @@ export const TEMPLATE_DEPENDENCIES: Record<string, string> = {
     'html-to-image': '1.11.13',
     jspdf: '4.2.1',
     'lodash-es': '4.18.1',
-    'lucide-react': '0.469.0',
-    react: '19.2.5',
-    'react-dom': '19.2.5',
-    'react-is': '19.2.5',
+    'lucide-react': '0.577.0',
+    react: '19.3.1',
+    'react-dom': '19.3.1',
+    'react-is': '19.3.1',
     'react-resizable-panels': '4.10.0',
     recharts: '3.8.1',
     'tailwind-merge': '3.5.0',

@@ -12,6 +12,7 @@ import ClickhouseForm from './WarehouseForms/ClickhouseForm';
 import DatabricksForm from './WarehouseForms/DatabricksForm';
 import { warehouseDefaultValues } from './WarehouseForms/defaultValues';
 import DuckdbForm from './WarehouseForms/DuckdbForm';
+import FabricForm from './WarehouseForms/FabricForm';
 import PostgresForm from './WarehouseForms/PostgresForm';
 import RedshiftForm from './WarehouseForms/RedshiftForm';
 import { SnowflakeCliSsoModeProvider } from './WarehouseForms/SnowflakeCliSsoModeProvider';
@@ -28,6 +29,7 @@ const WarehouseTypeLabels = {
     [WarehouseTypes.CLICKHOUSE]: 'ClickHouse',
     [WarehouseTypes.ATHENA]: 'Athena',
     [WarehouseTypes.DUCKDB]: 'DuckDB',
+    [WarehouseTypes.FABRIC]: 'Microsoft Fabric',
 };
 
 const WarehouseTypeForms = {
@@ -40,6 +42,7 @@ const WarehouseTypeForms = {
     [WarehouseTypes.CLICKHOUSE]: ClickhouseForm,
     [WarehouseTypes.ATHENA]: AthenaForm,
     [WarehouseTypes.DUCKDB]: DuckdbForm,
+    [WarehouseTypes.FABRIC]: FabricForm,
 };
 
 interface WarehouseSettingsFormProps {

@@ -35,6 +35,13 @@ import type { DialectConfig } from './dialects';
 // Generic AST-to-SQL generator. All dialect-specific behaviour lives in
 // the DialectConfig passed to the constructor — there are no subclasses.
 // Fields the config doesn't set fall back to ANSI-standard defaults.
+const isPredicateNode = (node: ASTNode): boolean =>
+    node.type === 'Comparison' ||
+    node.type === 'Logical' ||
+    (node.type === 'UnaryOp' && node.op === 'NOT') ||
+    (node.type === 'SingleArgFn' && node.name === 'ISNULL') ||
+    (node.type === 'TwoArgFn' && node.name === 'STARTS_WITH');
+
 export class SqlGenerator {
     constructor(
         protected options: CompileOptions,
@@ -53,7 +60,20 @@ export class SqlGenerator {
         if (isAggregateCall(node) && this.options.renderAggregate) {
             return this.options.renderAggregate(sql);
         }
+        if (this.dialect.booleans && isPredicateNode(node)) {
+            return this.dialect.booleans.predicateToValue(sql);
+        }
         return sql;
+    }
+
+    // Generates `node` for a position that takes a condition (IF, the *IF
+    // aggregates, AND/OR/NOT operands). Identical to `generate` unless the
+    // dialect separates predicates from values.
+    protected generatePredicate(node: ASTNode): string {
+        const { booleans } = this.dialect;
+        if (!booleans) return this.generate(node);
+        if (isPredicateNode(node)) return this.generateNode(node);
+        return booleans.valueToPredicate(this.generate(node));
     }
 
     protected generateNode(node: ASTNode): string {
@@ -136,12 +156,11 @@ export class SqlGenerator {
     }
 
     protected generateUnaryOp(node: UnaryOpNode): string {
-        const operand = this.generate(node.operand);
         switch (node.op) {
             case '-':
-                return `(-(${operand}))`;
+                return `(-(${this.generate(node.operand)}))`;
             case 'NOT':
-                return `(NOT ${operand})`;
+                return `(NOT ${this.generatePredicate(node.operand)})`;
             default:
                 return assertUnreachable(
                     node.op,
@@ -151,7 +170,7 @@ export class SqlGenerator {
     }
 
     protected generateIf(node: IfNode): string {
-        const condition = this.generate(node.condition);
+        const condition = this.generatePredicate(node.condition);
         const then = this.generate(node.then);
         const else_ = node.else ? this.generate(node.else) : 'NULL';
         return `CASE WHEN ${condition} THEN ${then} ELSE ${else_} END`;
@@ -161,7 +180,7 @@ export class SqlGenerator {
         node: ConditionalAggregateNode,
     ): string {
         const value = this.generate(node.value);
-        const condition = this.generate(node.condition);
+        const condition = this.generatePredicate(node.condition);
         switch (node.name) {
             case 'SUMIF':
                 return `SUM(CASE WHEN ${condition} THEN ${value} END)`;
@@ -176,7 +195,7 @@ export class SqlGenerator {
     }
 
     protected generateCountIf(node: CountIfNode): string {
-        const condition = this.generate(node.condition);
+        const condition = this.generatePredicate(node.condition);
         return `COUNT(CASE WHEN ${condition} THEN 1 END)`;
     }
 
@@ -227,7 +246,7 @@ export class SqlGenerator {
                 return `ABS(${arg})`;
             case 'CEIL':
             case 'CEILING':
-                return `CEIL(${arg})`;
+                return this.dialect.generateCeil?.(arg) ?? `CEIL(${arg})`;
             case 'FLOOR':
                 return `FLOOR(${arg})`;
             case 'LEN':
@@ -485,7 +504,10 @@ export class SqlGenerator {
     }
 
     protected generateBooleanLiteral(node: BooleanLiteralNode): string {
-        return node.value ? 'TRUE' : 'FALSE';
+        return (
+            this.dialect.booleans?.literal(node.value) ??
+            (node.value ? 'TRUE' : 'FALSE')
+        );
     }
 
     protected generateComparison(node: ComparisonNode): string {
@@ -495,8 +517,8 @@ export class SqlGenerator {
     }
 
     protected generateLogical(node: LogicalNode): string {
-        const left = this.generate(node.left);
-        const right = this.generate(node.right);
+        const left = this.generatePredicate(node.left);
+        const right = this.generatePredicate(node.right);
         return `(${left} ${node.op} ${right})`;
     }
 
@@ -574,19 +596,25 @@ export class SqlGenerator {
     }
 
     protected generateLength(expr: string): string {
-        return `LENGTH(${expr})`;
+        return this.dialect.generateLength?.(expr) ?? `LENGTH(${expr})`;
     }
 
     protected generateToday(): string {
-        return 'CURRENT_DATE';
+        return this.dialect.generateToday?.() ?? 'CURRENT_DATE';
     }
 
     protected generateNow(): string {
         return 'CURRENT_TIMESTAMP';
     }
 
-    protected generateExtract(part: string, expr: string): string {
-        return `EXTRACT(${part} FROM ${expr})`;
+    protected generateExtract(
+        part: 'YEAR' | 'MONTH' | 'DAY',
+        expr: string,
+    ): string {
+        return (
+            this.dialect.generateExtract?.(part, expr) ??
+            `EXTRACT(${part} FROM ${expr})`
+        );
     }
 
     protected generateLastDay(arg: string): string {
@@ -755,23 +783,40 @@ export class SqlGenerator {
             const defaultOrder = this.options.defaultOrderBy;
             if (defaultOrder && defaultOrder.length > 0) {
                 const cols = defaultOrder
-                    .map((entry) => {
-                        const dir = entry.direction
-                            ? ` ${entry.direction}`
-                            : '';
-                        const nulls =
-                            entry.nullsFirst === undefined
-                                ? ''
-                                : ` NULLS ${entry.nullsFirst ? 'FIRST' : 'LAST'}`;
-                        return `${this.quoteIdentifier(entry.column)}${dir}${nulls}`;
-                    })
+                    .map((entry) =>
+                        this.generateOrderByTerm({
+                            expr: this.quoteIdentifier(entry.column),
+                            direction: entry.direction,
+                            nullsFirst: entry.nullsFirst,
+                        }),
+                    )
                     .join(', ');
                 overParts.push(`ORDER BY ${cols}`);
+            } else if (this.dialect.fallbackWindowOrderBy) {
+                overParts.push(
+                    `ORDER BY ${this.dialect.fallbackWindowOrderBy}`,
+                );
             }
         }
 
         const framePart = frameClause ? ` ${frameClause}` : '';
         return `${funcCall} OVER (${overParts.join(' ')}${framePart})`;
+    }
+
+    protected generateOrderByTerm(term: {
+        expr: string;
+        direction?: 'ASC' | 'DESC';
+        nullsFirst?: boolean;
+    }): string {
+        if (this.dialect.generateOrderByTerm) {
+            return this.dialect.generateOrderByTerm(term);
+        }
+        const dir = term.direction ? ` ${term.direction}` : '';
+        const nulls =
+            term.nullsFirst === undefined
+                ? ''
+                : ` NULLS ${term.nullsFirst ? 'FIRST' : 'LAST'}`;
+        return `${term.expr}${dir}${nulls}`;
     }
 
     protected generateWindowFunction(

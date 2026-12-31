@@ -92,6 +92,7 @@ export const getPersonSignIn = (
         case WarehouseTypes.CLICKHOUSE:
         case WarehouseTypes.ATHENA:
         case WarehouseTypes.DUCKDB:
+        case WarehouseTypes.FABRIC:
             return null;
         default:
             return assertUnreachable(credentials, 'Unknown warehouse type');

@@ -96,6 +96,13 @@ export function clearSecretsFromCredentials(
                 secretAccessKey: '',
             };
         }
+        case WarehouseTypes.FABRIC: {
+            return {
+                ...credentials,
+                clientId: '',
+                clientSecret: '',
+            };
+        }
         case WarehouseTypes.DUCKDB: {
             if (credentials.connectionType === DuckdbConnectionType.ANALYTICS) {
                 return credentials;

@@ -82,6 +82,33 @@ export interface DialectConfig {
     // diff is composed at the `generateDateDiff` level — this hook only ever
     // sees Monday-aligned week requests.
     generateDateDiff?: (unit: DateUnit, start: string, end: string) => string;
+    // LENGTH / CEIL / EXTRACT / TODAY emission. Defaults are the ANSI forms;
+    // Transact-SQL names all four differently.
+    generateLength?: (arg: string) => string;
+    generateCeil?: (arg: string) => string;
+    generateExtract?: (part: 'YEAR' | 'MONTH' | 'DAY', arg: string) => string;
+    generateToday?: () => string;
+    // Set for dialects with no boolean type, where a predicate (`a > b`) is
+    // not a value and a value (a bit column) is not a predicate. The
+    // generator converts between the two at each boundary: `predicateToValue`
+    // where a predicate lands in a value position, `valueToPredicate` where a
+    // value lands in a condition. Unset means booleans are ordinary values.
+    booleans?: {
+        literal: (value: boolean) => string;
+        predicateToValue: (predicate: string) => string;
+        valueToPredicate: (value: string) => string;
+    };
+    // One ORDER BY term inside a window. Default appends `NULLS FIRST/LAST`.
+    generateOrderByTerm?: (term: OrderByTerm) => string;
+    // ORDER BY used for a window function when neither the formula nor the
+    // caller supplies one. Unset emits no ORDER BY.
+    fallbackWindowOrderBy?: string;
+}
+
+interface OrderByTerm {
+    expr: string;
+    direction?: 'ASC' | 'DESC';
+    nullsFirst?: boolean;
 }
 
 // Everything a dialect needs to emit `LAG(...) OVER (...)` or
@@ -576,6 +603,71 @@ const TRINO_CONFIG: DialectConfig = {
     generateRight: (text, count) => `SUBSTR(${text}, -(${count}))`,
 };
 
+// Microsoft Fabric (Transact-SQL). Mirrors `fabricConfig` in
+// `packages/common/src/utils/timeFrames.ts` for date truncation and
+// `FabricSqlBuilder` in `packages/warehouses` for literals.
+//   - No boolean type: see `booleans`.
+//   - `int / int` and `AVG(int)` truncate, so both widen to FLOAT.
+//   - `ROUND` always takes a length argument.
+//   - `iso_week` starts on Monday whatever the session's DATEFIRST is, and
+//     `DATEDIFF(week, …)` counts Sunday boundaries, so week arithmetic goes
+//     through `DATETRUNC(iso_week, …)`.
+//   - Ranking and framed window functions require an ORDER BY.
+//   - No `NULLS FIRST/LAST`: a leading sort key orders the NULLs.
+//   - No `SPLIT_PART`.
+const FABRIC_DATE_TRUNC = (unit: DateUnit, arg: string): string =>
+    `DATETRUNC(${unit === 'week' ? 'iso_week' : unit}, ${arg})`;
+
+const FABRIC_CONFIG: DialectConfig = {
+    quoteIdentifier: doubleQuoteIdentifier,
+    generateStringLiteral: ansiSingleQuoteDoubleStringLiteral,
+    generateModulo: infixPercentModulo,
+    generateDivision: (left, right) =>
+        `(CAST(${left} AS FLOAT) / NULLIF(${right}, 0))`,
+    generateAvg: (arg) => `AVG(CAST(${arg} AS FLOAT))`,
+    generateRound: (value, digits) => `ROUND(${value}, ${digits ?? '0'})`,
+    // CONCAT requires two or more arguments
+    generateConcat: (args) =>
+        args.length === 1
+            ? `CONCAT(${args[0]}, '')`
+            : `CONCAT(${args.join(', ')})`,
+    generateSplitPart: () => {
+        throw new Error('SPLIT_PART is not supported on Microsoft Fabric');
+    },
+    generateStrpos: (text, substring) => `CHARINDEX(${substring}, ${text})`,
+    generateStartsWith: (text, prefix) =>
+        `(LEFT(${text}, LEN(${prefix})) = ${prefix})`,
+    generateLastDay: (arg) => `EOMONTH(${arg})`,
+    generateDateTrunc: (unit, arg, weekStartDay) => {
+        if (unit === 'week' && weekStartDay !== 0) {
+            return `DATEADD(day, ${weekStartDay}, DATETRUNC(iso_week, DATEADD(day, -${weekStartDay}, ${arg})))`;
+        }
+        return FABRIC_DATE_TRUNC(unit, arg);
+    },
+    generateDateAdd: (unit, date, n) => `DATEADD(${unit}, ${n}, ${date})`,
+    generateDateDiff: (unit, start, end) =>
+        unit === 'week'
+            ? `(DATEDIFF(day, ${FABRIC_DATE_TRUNC('week', start)}, ${FABRIC_DATE_TRUNC('week', end)}) / 7)`
+            : `DATEDIFF(${unit}, ${start}, ${end})`,
+    generateLength: (arg) => `LEN(${arg})`,
+    generateCeil: (arg) => `CEILING(${arg})`,
+    generateExtract: (part, arg) => `DATEPART(${part}, ${arg})`,
+    generateToday: () => 'CAST(GETDATE() AS DATE)',
+    booleans: {
+        literal: (value) => (value ? '1' : '0'),
+        predicateToValue: (predicate) =>
+            `CASE WHEN ${predicate} THEN 1 WHEN NOT ${predicate} THEN 0 END`,
+        valueToPredicate: (value) => `(${value} = 1)`,
+    },
+    generateOrderByTerm: ({ expr, direction, nullsFirst }) => {
+        const dir = direction ? ` ${direction}` : '';
+        if (nullsFirst === undefined) return `${expr}${dir}`;
+        const [nullRank, valueRank] = nullsFirst ? [0, 1] : [1, 0];
+        return `CASE WHEN ${expr} IS NULL THEN ${nullRank} ELSE ${valueRank} END, ${expr}${dir}`;
+    },
+    fallbackWindowOrderBy: '(SELECT NULL)',
+};
+
 export const DIALECTS: Record<Dialect, DialectConfig> = {
     postgres: POSTGRES_CONFIG,
     redshift: REDSHIFT_CONFIG,
@@ -586,4 +678,5 @@ export const DIALECTS: Record<Dialect, DialectConfig> = {
     clickhouse: CLICKHOUSE_CONFIG,
     athena: TRINO_CONFIG,
     trino: TRINO_CONFIG,
+    fabric: FABRIC_CONFIG,
 };

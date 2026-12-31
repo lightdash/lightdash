@@ -19,7 +19,7 @@ visit_conditions as (
     select
         v.visit_id as visit_id,
         count(distinct c.condition_id) as active_conditions,
-        count(distinct case when c.chronic then c.condition_id end) as active_chronic_conditions,
+        count(distinct case when {{ is_true('c.chronic') }} then c.condition_id end) as active_chronic_conditions,
         {{ string_agg_distinct('c.condition_category') }} as condition_categories
     from visits v
     left join conditions c 
@@ -47,9 +47,9 @@ visit_metrics as (
         p.risk_category,
         
         -- Visit timing
-        extract(year from v.visit_date) as visit_year,
-        extract(quarter from v.visit_date) as visit_quarter,
-        extract(month from v.visit_date) as visit_month,
+        {{ extract_part('year', 'v.visit_date') }} as visit_year,
+        {{ extract_part('quarter', 'v.visit_date') }} as visit_quarter,
+        {{ extract_part('month', 'v.visit_date') }} as visit_month,
         {{ day_name('v.visit_date') }} as visit_day_of_week,
         
         -- Vital signs from visit

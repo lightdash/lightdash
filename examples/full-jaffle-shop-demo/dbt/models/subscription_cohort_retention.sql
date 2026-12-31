@@ -26,8 +26,8 @@ cohort_grid as (
         month_offsets.months_since_start,
         case
             when subscriptions.duration_days >= month_offsets.months_since_start * 30
-                then true
-            else false
+                then {{ bool_literal(true) }}
+            else {{ bool_literal(false) }}
         end as is_retained,
         case
             when subscriptions.duration_days >= month_offsets.months_since_start * 30

@@ -91,6 +91,11 @@ const getDefaultCredentials = (
             type: WarehouseTypes.DUCKDB,
             token: '',
         },
+        [WarehouseTypes.FABRIC]: {
+            type: WarehouseTypes.FABRIC,
+            clientId: '',
+            clientSecret: '',
+        },
     };
 
     return defaultCredentials[warehouseType];

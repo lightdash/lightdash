@@ -524,6 +524,20 @@
                     "mcp": []
                 }
             }
+        },
+        "fabric-warehouse-credentials-widen-data-timezone-preview": {
+            "reason": "Adds Microsoft Fabric to the warehouse credentials union, so POST /api/v1/projects/preview-data-timezone also accepts Fabric credentials in its request body. The change only widens the request: every previously accepted body is still accepted and the response is unchanged. API diff tools report it as removed anyOf subschemas because the credentials union was regenerated. Only the web app's warehouse connection form calls this endpoint. During a rolling update an old browser tab or old API pod keeps sending and accepting the existing warehouse types and sees no difference; Fabric is not offered until the page is refreshed. No action is needed from operators or API clients.",
+            "requiredStop": false,
+            "impact": {
+                "kind": "no-external-callers",
+                "firstPartyOnly": "The Lightdash web app's warehouse connection form (the data timezone preview in useProject) is the only caller. Old tabs keep sending the existing warehouse types, which are still accepted, so they see no change until refresh.",
+                "covers": {
+                    "rest": [
+                        "POST /api/v1/projects/preview-data-timezone"
+                    ],
+                    "mcp": []
+                }
+            }
         }
     }
 }

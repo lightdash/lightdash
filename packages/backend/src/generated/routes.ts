@@ -22904,6 +22904,7 @@ const models: TsoaRoute.Models = {
             'clickhouse',
             'athena',
             'spark',
+            'fabric',
         ],
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
@@ -61906,6 +61907,7 @@ const models: TsoaRoute.Models = {
             'clickhouse',
             'athena',
             'duckdb',
+            'fabric',
         ],
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
@@ -62930,6 +62932,48 @@ const models: TsoaRoute.Models = {
         },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    'WarehouseTypes.FABRIC': {
+        dataType: 'refEnum',
+        enums: ['fabric'],
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    FabricAuthenticationType: {
+        dataType: 'refEnum',
+        enums: ['service_principal'],
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    CreateFabricCredentials: {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'nestedObjectLiteral',
+            nestedProperties: {
+                timeoutSeconds: { dataType: 'double' },
+                dataTimezone: { dataType: 'string' },
+                startOfWeek: {
+                    dataType: 'union',
+                    subSchemas: [
+                        { ref: 'WeekDay' },
+                        { dataType: 'enum', enums: [null] },
+                    ],
+                },
+                requireUserCredentials: { dataType: 'boolean' },
+                clientSecret: { dataType: 'string', required: true },
+                clientId: { dataType: 'string', required: true },
+                tenantId: { dataType: 'string', required: true },
+                authenticationType: {
+                    ref: 'FabricAuthenticationType',
+                    required: true,
+                },
+                schema: { dataType: 'string', required: true },
+                database: { dataType: 'string', required: true },
+                port: { dataType: 'double', required: true },
+                host: { dataType: 'string', required: true },
+                type: { ref: 'WarehouseTypes.FABRIC', required: true },
+            },
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     CreateWarehouseCredentials: {
         dataType: 'refAlias',
         type: {
@@ -62944,6 +62988,7 @@ const models: TsoaRoute.Models = {
                 { ref: 'CreateClickhouseCredentials' },
                 { ref: 'CreateAthenaCredentials' },
                 { ref: 'CreateDuckdbCredentials' },
+                { ref: 'CreateFabricCredentials' },
             ],
             validators: {},
         },
@@ -64501,6 +64546,73 @@ const models: TsoaRoute.Models = {
         },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    'Pick_CreateFabricCredentials.Exclude_keyofCreateFabricCredentials.SensitiveCredentialsFieldNames__':
+        {
+            dataType: 'refAlias',
+            type: {
+                dataType: 'nestedObjectLiteral',
+                nestedProperties: {
+                    type: { ref: 'WarehouseTypes.FABRIC', required: true },
+                    clientId: { dataType: 'string', required: true },
+                    requireUserCredentials: {
+                        dataType: 'union',
+                        subSchemas: [
+                            { dataType: 'boolean' },
+                            { dataType: 'undefined' },
+                        ],
+                    },
+                    authenticationType: {
+                        ref: 'FabricAuthenticationType',
+                        required: true,
+                    },
+                    database: { dataType: 'string', required: true },
+                    schema: { dataType: 'string', required: true },
+                    startOfWeek: {
+                        dataType: 'union',
+                        subSchemas: [
+                            { ref: 'WeekDay' },
+                            { dataType: 'enum', enums: [null] },
+                            { dataType: 'undefined' },
+                        ],
+                    },
+                    dataTimezone: {
+                        dataType: 'union',
+                        subSchemas: [
+                            { dataType: 'string' },
+                            { dataType: 'undefined' },
+                        ],
+                    },
+                    timeoutSeconds: {
+                        dataType: 'union',
+                        subSchemas: [
+                            { dataType: 'double' },
+                            { dataType: 'undefined' },
+                        ],
+                    },
+                    host: { dataType: 'string', required: true },
+                    port: { dataType: 'double', required: true },
+                    tenantId: { dataType: 'string', required: true },
+                },
+                validators: {},
+            },
+        },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    'Omit_CreateFabricCredentials.SensitiveCredentialsFieldNames_': {
+        dataType: 'refAlias',
+        type: {
+            ref: 'Pick_CreateFabricCredentials.Exclude_keyofCreateFabricCredentials.SensitiveCredentialsFieldNames__',
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    FabricCredentials: {
+        dataType: 'refAlias',
+        type: {
+            ref: 'Omit_CreateFabricCredentials.SensitiveCredentialsFieldNames_',
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     WarehouseCredentials: {
         dataType: 'refAlias',
         type: {
@@ -64515,6 +64627,7 @@ const models: TsoaRoute.Models = {
                 { ref: 'ClickhouseCredentials' },
                 { ref: 'AthenaCredentials' },
                 { ref: 'DuckdbCredentials' },
+                { ref: 'FabricCredentials' },
             ],
             validators: {},
         },
@@ -64901,6 +65014,29 @@ const models: TsoaRoute.Models = {
         },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    Partial_CreateFabricCredentials_: {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'nestedObjectLiteral',
+            nestedProperties: {},
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    WithOptionalSecrets_CreateFabricCredentials_: {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'intersection',
+            subSchemas: [
+                {
+                    ref: 'Omit_CreateFabricCredentials.SensitiveCredentialsFieldNames_',
+                },
+                { ref: 'Partial_CreateFabricCredentials_' },
+            ],
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     CreateWarehouseCredentialsWithOptionalSecrets: {
         dataType: 'refAlias',
         type: {
@@ -64920,6 +65056,7 @@ const models: TsoaRoute.Models = {
                 { ref: 'WithOptionalSecrets_CreateDuckdbDucklakeCredentials_' },
                 { ref: 'WithOptionalSecrets_CreateDuckdbEmbeddedCredentials_' },
                 { ref: 'WithOptionalSecrets_DuckdbAnalyticsCredentials_' },
+                { ref: 'WithOptionalSecrets_CreateFabricCredentials_' },
             ],
             validators: {},
         },
@@ -65076,6 +65213,18 @@ const models: TsoaRoute.Models = {
         },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    'Pick_CreateFabricCredentials.type-or-clientId_': {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'nestedObjectLiteral',
+            nestedProperties: {
+                type: { ref: 'WarehouseTypes.FABRIC', required: true },
+                clientId: { dataType: 'string', required: true },
+            },
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     UserWarehouseCredentialsProject: {
         dataType: 'refAlias',
         type: {
@@ -65120,6 +65269,9 @@ const models: TsoaRoute.Models = {
                             ref: 'Pick_CreateAthenaCredentials.type-or-accessKeyId_',
                         },
                         { ref: 'Pick_CreateDuckdbCredentials.type_' },
+                        {
+                            ref: 'Pick_CreateFabricCredentials.type-or-clientId_',
+                        },
                     ],
                     required: true,
                 },
@@ -66758,6 +66910,7 @@ const models: TsoaRoute.Models = {
                         ref: 'Pick_CreateAthenaCredentials.type-or-accessKeyId_',
                     },
                     { ref: 'Pick_CreateDuckdbCredentials.type_' },
+                    { ref: 'Pick_CreateFabricCredentials.type-or-clientId_' },
                 ],
                 required: true,
             },
@@ -67102,6 +67255,19 @@ const models: TsoaRoute.Models = {
         },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    'Pick_CreateFabricCredentials.type-or-clientId-or-clientSecret_': {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'nestedObjectLiteral',
+            nestedProperties: {
+                type: { ref: 'WarehouseTypes.FABRIC', required: true },
+                clientId: { dataType: 'string', required: true },
+                clientSecret: { dataType: 'string', required: true },
+            },
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     UpsertUserWarehouseCredentials: {
         dataType: 'refAlias',
         type: {
@@ -67150,6 +67316,9 @@ const models: TsoaRoute.Models = {
                         },
                         {
                             ref: 'Pick_CreateDuckdbMotherduckCredentials.type-or-token_',
+                        },
+                        {
+                            ref: 'Pick_CreateFabricCredentials.type-or-clientId-or-clientSecret_',
                         },
                     ],
                     required: true,
@@ -88950,6 +89119,7 @@ const models: TsoaRoute.Models = {
                 { dataType: 'enum', enums: ['iam_role'] },
                 { dataType: 'enum', enums: ['web_identity'] },
                 { dataType: 'enum', enums: ['token'] },
+                { dataType: 'enum', enums: ['service_principal'] },
             ],
             validators: {},
         },

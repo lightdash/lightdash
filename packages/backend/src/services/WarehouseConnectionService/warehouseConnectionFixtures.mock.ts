@@ -1,5 +1,6 @@
 import {
     DuckdbConnectionType,
+    FabricAuthenticationType,
     WarehouseTypes,
     type CreateWarehouseCredentials,
 } from '@lightdash/common';
@@ -84,5 +85,16 @@ export const warehouseConnectionCredentials: Record<
         database: 'db',
         schema: 'main',
         token: 'token',
+    },
+    [WarehouseTypes.FABRIC]: {
+        type: WarehouseTypes.FABRIC,
+        host: 'host',
+        port: 1433,
+        database: 'db',
+        schema: 'dbo',
+        authenticationType: FabricAuthenticationType.SERVICE_PRINCIPAL,
+        tenantId: 'tenant',
+        clientId: 'client',
+        clientSecret: 'secret',
     },
 };

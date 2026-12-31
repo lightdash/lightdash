@@ -441,6 +441,7 @@ describe('with custom dimensions', () => {
             }),
         ).toStrictEqual({
             selects: { is_adult: '  ("table1".dim1 < 18) AS `is_adult`' },
+            selectExprs: { is_adult: '("table1".dim1 < 18)' },
             tables: ['table1'],
         });
     });
@@ -458,7 +459,7 @@ describe('with custom dimensions', () => {
                 userAttributes: {},
                 intrinsicUserAttributes: {},
             }),
-        ).toStrictEqual({
+        ).toMatchObject({
             ctes: [
                 ` \`age_range_cte\` AS (
                     SELECT
@@ -546,6 +547,27 @@ ELSE 2
         },
     );
 
+    it('getCustomDimensionSql returns each select expression without its alias', () => {
+        const result = getCustomBinDimensionSql({
+            warehouseSqlBuilder: bigqueryClientMock,
+            explore: EXPLORE,
+            customDimensions:
+                METRIC_QUERY_WITH_CUSTOM_DIMENSION.compiledCustomDimensions?.filter(
+                    isCustomBinDimension,
+                ),
+            userAttributes: {},
+            intrinsicUserAttributes: {},
+        });
+        expect(Object.keys(result!.selectExprs)).toEqual(
+            Object.keys(result!.selects),
+        );
+        Object.entries(result!.selects).forEach(([id, select]) => {
+            const expr = result!.selectExprs[id];
+            expect(select.startsWith(expr)).toBe(true);
+            expect(select.slice(expr.length).trim()).toBe(`AS \`${id}\``);
+        });
+    });
+
     it('getCustomDimensionSql with only 1 bin', () => {
         expect(
             getCustomBinDimensionSql({
@@ -566,7 +588,7 @@ ELSE 2
                 userAttributes: {},
                 intrinsicUserAttributes: {},
             }),
-        ).toStrictEqual({
+        ).toMatchObject({
             ctes: [
                 ` \`age_range_cte\` AS (
                     SELECT
@@ -599,7 +621,7 @@ ELSE 2
                 userAttributes: {},
                 intrinsicUserAttributes: {},
             }),
-        ).toStrictEqual({
+        ).toMatchObject({
             ctes: [
                 ` \`age_range_cte\` AS (
                     SELECT

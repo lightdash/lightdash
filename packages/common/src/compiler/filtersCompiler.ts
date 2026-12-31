@@ -33,9 +33,11 @@ import { getMomentDateWithCustomStartOfWeek } from '../utils/time';
 import {
     dateTruncTimezoneConversions,
     getDefaultStartOfWeek,
+    getSqlForTruncatedDate,
     SUB_DAY_TIME_FRAMES,
     WeekDay,
 } from '../utils/timeFrames';
+import { getSqlDialect } from '../utils/warehouseDialect';
 
 export const DEFAULT_FILTER_CASE_SENSITIVE = true;
 
@@ -138,6 +140,8 @@ export const castDateLiteral = (
         case SupportedDbtAdapter.TRINO:
         case SupportedDbtAdapter.ATHENA:
             return `CAST('${dateString}' AS timestamp)`;
+        case SupportedDbtAdapter.FABRIC:
+            return `CAST('${dateString}' AS datetime2(6))`;
         default:
             return `'${dateString}'`;
     }
@@ -165,6 +169,7 @@ export const renderStringFilterSql = (
     filter: FilterRule<FilterOperator, unknown>,
     stringQuoteChar: string,
     caseSensitive: boolean = DEFAULT_FILTER_CASE_SENSITIVE,
+    noOpSql: string = 'true',
 ): string => {
     const nonEmptyFilterValues = filter.values?.filter((v) => v !== '');
 
@@ -189,7 +194,7 @@ export const renderStringFilterSql = (
                 const nullClause = `(${dimensionSql}) IS NULL`;
                 return inClause ? `(${inClause} OR ${nullClause})` : nullClause;
             }
-            return inClause ?? 'true';
+            return inClause ?? noOpSql;
         }
         case FilterOperator.NOT_EQUALS:
             return filter.values && filter.values.length > 0
@@ -199,7 +204,7 @@ export const renderStringFilterSql = (
                               `${stringQuoteChar}${wrapValue(v)}${stringQuoteChar}`,
                       )
                       .join(',')}) OR (${dimensionSql}) IS NULL)`
-                : 'true';
+                : noOpSql;
         case FilterOperator.INCLUDE:
             if (nonEmptyFilterValues && nonEmptyFilterValues.length > 0) {
                 const includesQuery = nonEmptyFilterValues.map((v) =>
@@ -211,7 +216,7 @@ export const renderStringFilterSql = (
                     return `(${includesQuery.join('\n  OR\n  ')})`;
                 return includesQuery.join('\n  OR\n  ');
             }
-            return 'true';
+            return noOpSql;
         case FilterOperator.NOT_INCLUDE:
             if (nonEmptyFilterValues && nonEmptyFilterValues.length > 0) {
                 const notIncludeQuery = nonEmptyFilterValues.map((v) =>
@@ -221,7 +226,7 @@ export const renderStringFilterSql = (
                 );
                 return `(${notIncludeQuery.join('\n  AND\n  ')} OR (${dimensionSql}) IS NULL)`;
             }
-            return 'true';
+            return noOpSql;
         case FilterOperator.NULL:
             return `(${dimensionSql}) IS NULL`;
         case FilterOperator.NOT_NULL:
@@ -232,14 +237,14 @@ export const renderStringFilterSql = (
                     ? `UPPER(${dimensionSql}) LIKE ${stringQuoteChar}${wrapValue(v)}%${stringQuoteChar}`
                     : `(${dimensionSql}) LIKE ${stringQuoteChar}${v}%${stringQuoteChar}`,
             );
-            return startWithQuery?.join('\n  OR\n  ') || 'true';
+            return startWithQuery?.join('\n  OR\n  ') || noOpSql;
         case FilterOperator.ENDS_WITH:
             const endsWithQuery = nonEmptyFilterValues?.map((v) =>
                 !caseSensitive
                     ? `UPPER(${dimensionSql}) LIKE ${stringQuoteChar}%${wrapValue(v)}${stringQuoteChar}`
                     : `(${dimensionSql}) LIKE ${stringQuoteChar}%${v}${stringQuoteChar}`,
             );
-            return endsWithQuery?.join('\n  OR\n  ') || 'true';
+            return endsWithQuery?.join('\n  OR\n  ') || noOpSql;
         default:
             return raiseInvalidFilterError('string', filter);
     }
@@ -263,6 +268,7 @@ const isValidNumberFilterValue = <FilterType>(
 export const renderNumberFilterSql = (
     dimensionSql: string,
     filter: FilterRule<FilterOperator, unknown>,
+    noOpSql: string = 'true',
 ): string => {
     switch (filter.operator) {
         case FilterOperator.EQUALS:
@@ -270,10 +276,10 @@ export const renderNumberFilterSql = (
                 ? `(${dimensionSql}) IN (${filter.values
                       .map(validateAndSanitizeNumber)
                       .join(',')})`
-                : 'true';
+                : noOpSql;
         case FilterOperator.NOT_EQUALS:
             return !filter.values || filter.values.length === 0
-                ? 'true'
+                ? noOpSql
                 : `((${dimensionSql}) NOT IN (${filter.values
                       .map(validateAndSanitizeNumber)
                       .join(',')}) OR (${dimensionSql}) IS NULL)`;
@@ -286,29 +292,29 @@ export const renderNumberFilterSql = (
                 ? `(${dimensionSql}) > (${validateAndSanitizeNumber(
                       filter.values[0],
                   )})`
-                : 'true';
+                : noOpSql;
         case FilterOperator.GREATER_THAN_OR_EQUAL:
             return isValidNumberFilterValue(filter.values)
                 ? `(${dimensionSql}) >= (${validateAndSanitizeNumber(
                       filter.values[0],
                   )})`
-                : 'true';
+                : noOpSql;
         case FilterOperator.LESS_THAN:
             return isValidNumberFilterValue(filter.values)
                 ? `(${dimensionSql}) < (${validateAndSanitizeNumber(
                       filter.values[0],
                   )})`
-                : 'true';
+                : noOpSql;
         case FilterOperator.LESS_THAN_OR_EQUAL:
             return isValidNumberFilterValue(filter.values)
                 ? `(${dimensionSql}) <= (${validateAndSanitizeNumber(
                       filter.values[0],
                   )})`
-                : 'true';
+                : noOpSql;
         case FilterOperator.IN_BETWEEN:
             return !isValidNumberFilterValue(filter.values) ||
                 filter.values.length < 2
-                ? 'true'
+                ? noOpSql
                 : `(${dimensionSql}) >= (${validateAndSanitizeNumber(
                       filter.values[0],
                   )}) AND (${dimensionSql}) <= (${validateAndSanitizeNumber(
@@ -317,7 +323,7 @@ export const renderNumberFilterSql = (
         case FilterOperator.NOT_IN_BETWEEN:
             return !isValidNumberFilterValue(filter.values) ||
                 filter.values.length < 2
-                ? 'true'
+                ? noOpSql
                 : `(${dimensionSql}) < (${validateAndSanitizeNumber(
                       filter.values[0],
                   )}) OR (${dimensionSql}) > (${validateAndSanitizeNumber(
@@ -336,6 +342,7 @@ const getAwareInstantFormatter = (
         case SupportedDbtAdapter.CLICKHOUSE:
         case SupportedDbtAdapter.TRINO:
         case SupportedDbtAdapter.ATHENA:
+        case SupportedDbtAdapter.FABRIC:
             return formatTimestampAsWallClock('UTC');
         case SupportedDbtAdapter.DATABRICKS:
         case SupportedDbtAdapter.SPARK:
@@ -367,6 +374,9 @@ const castWrappedTimestampLiteral = (
         case SupportedDbtAdapter.TRINO:
         case SupportedDbtAdapter.ATHENA:
             naiveLiteral = `CAST('${value}' AS timestamp)`;
+            break;
+        case SupportedDbtAdapter.FABRIC:
+            naiveLiteral = `CAST('${value}' AS datetime2(6))`;
             break;
         case SupportedDbtAdapter.DATABRICKS:
         case SupportedDbtAdapter.SPARK:
@@ -405,6 +415,8 @@ const castNaiveWallTimestampLiteral = (
         case SupportedDbtAdapter.TRINO:
         case SupportedDbtAdapter.ATHENA:
             return `TIMESTAMP '${value}'`;
+        case SupportedDbtAdapter.FABRIC:
+            return `CAST('${value}' AS datetime2(6))`;
         case SupportedDbtAdapter.REDSHIFT:
         case SupportedDbtAdapter.POSTGRES:
         case SupportedDbtAdapter.DUCKDB:
@@ -435,6 +447,8 @@ const castAwareInstantTimestampLiteral = (
         case SupportedDbtAdapter.TRINO:
         case SupportedDbtAdapter.ATHENA:
             return `TIMESTAMP '${value} UTC'`;
+        case SupportedDbtAdapter.FABRIC:
+            return `CAST('${value}' AS datetime2(6))`;
         case SupportedDbtAdapter.DATABRICKS:
         case SupportedDbtAdapter.SPARK:
         case SupportedDbtAdapter.SNOWFLAKE:
@@ -461,6 +475,8 @@ const castLegacyTimestampLiteral = (
         case SupportedDbtAdapter.TRINO:
         case SupportedDbtAdapter.ATHENA:
             return `CAST('${value}' AS timestamp)`;
+        case SupportedDbtAdapter.FABRIC:
+            return `CAST('${value}' AS datetime2(6))`;
         case SupportedDbtAdapter.DATABRICKS:
         case SupportedDbtAdapter.SPARK:
         case SupportedDbtAdapter.SNOWFLAKE:
@@ -506,6 +522,7 @@ const renderDateOrTimestampFilterSql = ({
     // to ensure JS-side week boundaries match the warehouse's DATE_TRUNC behavior.
     const effectiveStartOfWeek =
         startOfWeek ?? getDefaultStartOfWeek(adapterType);
+    const noOpSql = getSqlDialect(adapterType).noOpPredicate;
 
     const domainFormatter = ((): ((date: Date) => string) | null => {
         switch (timestampFilterContext.mode) {
@@ -621,14 +638,14 @@ const renderDateOrTimestampFilterSql = ({
 
     switch (filter.operator) {
         case FilterOperator.EQUALS:
-            if (!hasDateValues) return 'true';
+            if (!hasDateValues) return noOpSql;
             return dateValues.length > 1
                 ? `(${dimensionSql}) IN (${castValues(dateValues)})`
                 : `(${dimensionSql}) = ${castValue(
                       literalFormatter(dateValues[0]),
                   )}`;
         case FilterOperator.NOT_EQUALS:
-            if (!hasDateValues) return 'true';
+            if (!hasDateValues) return noOpSql;
             return dateValues.length > 1
                 ? `((${dimensionSql}) NOT IN (${castValues(
                       dateValues,
@@ -641,22 +658,22 @@ const renderDateOrTimestampFilterSql = ({
         case FilterOperator.NOT_NULL:
             return `(${dimensionSql}) IS NOT NULL`;
         case FilterOperator.GREATER_THAN:
-            if (!hasDateValues) return 'true';
+            if (!hasDateValues) return noOpSql;
             return `(${dimensionSql}) > ${castValue(
                 literalFormatter(dateValues[0]),
             )}`;
         case FilterOperator.GREATER_THAN_OR_EQUAL:
-            if (!hasDateValues) return 'true';
+            if (!hasDateValues) return noOpSql;
             return `(${dimensionSql}) >= ${castValue(
                 literalFormatter(dateValues[0]),
             )}`;
         case FilterOperator.LESS_THAN:
-            if (!hasDateValues) return 'true';
+            if (!hasDateValues) return noOpSql;
             return `(${dimensionSql}) < ${castValue(
                 literalFormatter(dateValues[0]),
             )}`;
         case FilterOperator.LESS_THAN_OR_EQUAL:
-            if (!hasDateValues) return 'true';
+            if (!hasDateValues) return noOpSql;
             return `(${dimensionSql}) <= ${castValue(
                 literalFormatter(dateValues[0]),
             )}`;
@@ -780,6 +797,8 @@ const renderDateOrTimestampFilterSql = ({
                             return `(EXTRACT(DAYOFYEAR FROM ${extractSql}) <= ${dayOfYear})`;
                         case SupportedDbtAdapter.CLICKHOUSE:
                             return `(toDayOfYear(${extractSql}) <= ${dayOfYear})`;
+                        case SupportedDbtAdapter.FABRIC:
+                            return `(DATEPART(dayofyear, ${extractSql}) <= ${dayOfYear})`;
                         default:
                             return `(EXTRACT(DOY FROM ${extractSql}) <= ${dayOfYear})`;
                     }
@@ -789,6 +808,8 @@ const renderDateOrTimestampFilterSql = ({
                     switch (adapterType) {
                         case SupportedDbtAdapter.CLICKHOUSE:
                             return `(toDayOfMonth(${extractSql}) <= ${dayOfMonth})`;
+                        case SupportedDbtAdapter.FABRIC:
+                            return `(DATEPART(day, ${extractSql}) <= ${dayOfMonth})`;
                         default:
                             return `(EXTRACT(DAY FROM ${extractSql}) <= ${dayOfMonth})`;
                     }
@@ -804,6 +825,8 @@ const renderDateOrTimestampFilterSql = ({
                         case SupportedDbtAdapter.TRINO:
                         case SupportedDbtAdapter.ATHENA:
                             return `(DATE_DIFF('day', DATE_TRUNC('quarter', ${extractSql}), ${extractSql}) <= ${dayInQuarter})`;
+                        case SupportedDbtAdapter.FABRIC:
+                            return `(DATEDIFF(day, DATETRUNC(quarter, ${extractSql}), ${extractSql}) <= ${dayInQuarter})`;
                         default:
                             return `(EXTRACT(DAY FROM ${extractSql} - DATE_TRUNC('QUARTER', ${extractSql})) <= ${dayInQuarter})`;
                     }
@@ -819,6 +842,8 @@ const renderDateOrTimestampFilterSql = ({
                         case SupportedDbtAdapter.TRINO:
                         case SupportedDbtAdapter.ATHENA:
                             return `(DATE_DIFF('day', DATE_TRUNC('week', ${extractSql}), ${extractSql}) <= ${dayInWeek})`;
+                        case SupportedDbtAdapter.FABRIC:
+                            return `(DATEDIFF(day, ${getSqlForTruncatedDate(SupportedDbtAdapter.FABRIC, TimeFrames.WEEK, extractSql, DimensionType.DATE, effectiveStartOfWeek)}, ${extractSql}) <= ${dayInWeek})`;
                         default:
                             return `(EXTRACT(DAY FROM ${extractSql} - DATE_TRUNC('WEEK', ${extractSql})) <= ${dayInWeek})`;
                     }
@@ -830,7 +855,7 @@ const renderDateOrTimestampFilterSql = ({
             }
         }
         case FilterOperator.IN_BETWEEN: {
-            if (dateValues.length < 2) return 'true';
+            if (dateValues.length < 2) return noOpSql;
             const startDate = literalFormatter(dateValues[0]);
             const endDate = literalFormatter(dateValues[1]);
 
@@ -921,8 +946,15 @@ export const renderTimestampFilterSql = ({
 export const renderBooleanFilterSql = (
     dimensionSql: string,
     filter: FilterRule<FilterOperator, unknown>,
+    adapterType?: SupportedDbtAdapter,
 ): string => {
     const firstValue: unknown = filter.values?.[0];
+    const dialect = getSqlDialect(adapterType ?? SupportedDbtAdapter.POSTGRES);
+    const noOpSql = dialect.noOpPredicate;
+    const toLiteral = (value: unknown): string =>
+        dialect.booleanLiterals[
+            convertToBooleanValue(value) ? 'true' : 'false'
+        ];
     // No value selected: compile to a no-op instead of silently filtering `= false`
     const hasValue =
         firstValue !== undefined && firstValue !== null && firstValue !== '';
@@ -930,14 +962,14 @@ export const renderBooleanFilterSql = (
     switch (filter.operator) {
         case 'equals':
             return hasValue
-                ? `(${dimensionSql}) = ${convertToBooleanValue(firstValue)}`
-                : 'true';
+                ? `(${dimensionSql}) = ${toLiteral(firstValue)}`
+                : noOpSql;
         case 'notEquals':
             return hasValue
-                ? `((${dimensionSql}) != ${convertToBooleanValue(
+                ? `((${dimensionSql}) != ${toLiteral(
                       firstValue,
                   )} OR (${dimensionSql}) IS NULL)`
-                : 'true';
+                : noOpSql;
         case 'isNull':
             return `(${dimensionSql}) IS NULL`;
         case 'notNull':
@@ -982,6 +1014,8 @@ export const renderTableCalculationFilterRuleSql = (
         escapeString,
     );
 
+    const noOpSql = getSqlDialect(adapterType).noOpPredicate;
+
     // First we default to field.type
     // otherwise, we check the custom format for backwards compatibility
     switch (field.type) {
@@ -991,6 +1025,7 @@ export const renderTableCalculationFilterRuleSql = (
                 escapedFilterRule,
                 stringQuoteChar,
                 true, // Table calculations default to case sensitive
+                noOpSql,
             );
         case TableCalculationType.DATE:
         case TableCalculationType.TIMESTAMP:
@@ -1002,9 +1037,13 @@ export const renderTableCalculationFilterRuleSql = (
                 startOfWeek,
             });
         case TableCalculationType.NUMBER:
-            return renderNumberFilterSql(fieldSql, escapedFilterRule);
+            return renderNumberFilterSql(fieldSql, escapedFilterRule, noOpSql);
         case TableCalculationType.BOOLEAN:
-            return renderBooleanFilterSql(fieldSql, escapedFilterRule);
+            return renderBooleanFilterSql(
+                fieldSql,
+                escapedFilterRule,
+                adapterType,
+            );
         default:
         // Do nothing here. This will try with format.type for backwards compatibility
     }
@@ -1013,7 +1052,7 @@ export const renderTableCalculationFilterRuleSql = (
         case CustomFormatType.PERCENT:
         case CustomFormatType.CURRENCY:
         case CustomFormatType.NUMBER: {
-            return renderNumberFilterSql(fieldSql, escapedFilterRule);
+            return renderNumberFilterSql(fieldSql, escapedFilterRule, noOpSql);
         }
         default:
             return renderStringFilterSql(
@@ -1021,6 +1060,7 @@ export const renderTableCalculationFilterRuleSql = (
                 escapedFilterRule,
                 stringQuoteChar,
                 true, // Table calculations default to case sensitive
+                noOpSql,
             );
     }
 };
@@ -1047,6 +1087,7 @@ export const renderFilterRuleSql = (
         filterRule,
         escapeString,
     );
+    const noOpSql = getSqlDialect(adapterType).noOpPredicate;
 
     switch (fieldType) {
         case DimensionType.STRING:
@@ -1056,6 +1097,7 @@ export const renderFilterRuleSql = (
                 escapedFilterRule,
                 stringQuoteChar,
                 caseSensitive,
+                noOpSql,
             );
         }
         case DimensionType.NUMBER:
@@ -1073,7 +1115,7 @@ export const renderFilterRuleSql = (
         case MetricType.PERCENT_OF_PREVIOUS:
         case MetricType.PERCENT_OF_TOTAL:
         case MetricType.RUNNING_TOTAL: {
-            return renderNumberFilterSql(fieldSql, escapedFilterRule);
+            return renderNumberFilterSql(fieldSql, escapedFilterRule, noOpSql);
         }
         case DimensionType.DATE:
         case MetricType.DATE: {
@@ -1098,7 +1140,8 @@ export const renderFilterRuleSql = (
                 timezone,
                 timestampFormatter:
                     adapterType === SupportedDbtAdapter.CLICKHOUSE ||
-                    adapterType === SupportedDbtAdapter.BIGQUERY
+                    adapterType === SupportedDbtAdapter.BIGQUERY ||
+                    adapterType === SupportedDbtAdapter.FABRIC
                         ? formatTimestampAsUTCNoOffset
                         : formatTimestampAsUTC,
                 startOfWeek,
@@ -1108,7 +1151,11 @@ export const renderFilterRuleSql = (
         }
         case DimensionType.BOOLEAN:
         case MetricType.BOOLEAN: {
-            return renderBooleanFilterSql(fieldSql, escapedFilterRule);
+            return renderBooleanFilterSql(
+                fieldSql,
+                escapedFilterRule,
+                adapterType,
+            );
         }
         default: {
             return assertUnreachable(

@@ -164,6 +164,7 @@ const adapterByWarehouseName: Record<string, SupportedDbtAdapter> = {
     bigquery: SupportedDbtAdapter.BIGQUERY,
     databricks: SupportedDbtAdapter.DATABRICKS,
     trino: SupportedDbtAdapter.TRINO,
+    fabric: SupportedDbtAdapter.FABRIC,
 };
 
 const nullsClause = (adapter: SupportedDbtAdapter, descending: boolean) =>
@@ -1674,7 +1675,7 @@ const mergeWarehouseNames = new Set(
 
 // Staging datasets with a current build of the `subscriptions` model; see
 // MergeTestContext.hasSubscriptionsModel.
-const WAREHOUSES_WITH_SUBSCRIPTIONS = new Set(['snowflake']);
+const WAREHOUSES_WITH_SUBSCRIPTIONS = new Set(['snowflake', 'fabric']);
 
 /**
  * One test file per warehouse so the suites run on separate workers; a single

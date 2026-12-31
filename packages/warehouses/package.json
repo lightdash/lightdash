@@ -1,6 +1,6 @@
 {
   "name": "@lightdash/warehouses",
-  "version": "3.560.0",
+  "version": "3.561.0",
   "description": "Warehouse connectors for Lightdash",
   "license": "MIT",
   "repository": {
@@ -42,6 +42,7 @@
     "pg-protocol": "1.10.3",
     "snowflake-sdk": "3.4.1",
     "ssh2": "1.14.0",
+    "tedious": "20.4.3",
     "trino-client": "0.2.9"
   },
   "devDependencies": {

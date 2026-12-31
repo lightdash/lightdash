@@ -6,7 +6,7 @@ import {
 
 export type SupportedWarehouseType = Exclude<
     WarehouseTypes,
-    WarehouseTypes.DUCKDB
+    WarehouseTypes.DUCKDB | WarehouseTypes.FABRIC
 >;
 
 export type CredentialsFor<W extends SupportedWarehouseType> =

@@ -46,6 +46,7 @@ export const personalCredentialIdentityFields = {
     [WarehouseTypes.CLICKHOUSE]: ['user', 'password'],
     [WarehouseTypes.ATHENA]: ['accessKeyId', 'secretAccessKey'],
     [WarehouseTypes.DUCKDB]: ['token'],
+    [WarehouseTypes.FABRIC]: ['clientId', 'clientSecret'],
 } as const satisfies {
     [W in WarehouseTypes]: readonly (keyof PersonalConnection<W>)[];
 };
@@ -155,6 +156,14 @@ export const strictDuckdbPersonalCredentialsSchema = z
     })
     .strict();
 
+export const strictFabricPersonalCredentialsSchema = z
+    .object({
+        type: z.literal(WarehouseTypes.FABRIC),
+        clientId: z.string().min(1),
+        clientSecret: z.string().min(1),
+    })
+    .strict();
+
 export const strictPersonalWarehouseCredentialsSchema = z.union([
     snowflakeUserCredentialsSchema,
     strictBigqueryPersonalCredentialsSchema,
@@ -165,6 +174,7 @@ export const strictPersonalWarehouseCredentialsSchema = z.union([
     strictClickhousePersonalCredentialsSchema,
     strictAthenaPersonalCredentialsSchema,
     strictDuckdbPersonalCredentialsSchema,
+    strictFabricPersonalCredentialsSchema,
 ]);
 
 export type StrictPersonalWarehouseCredentials = z.infer<

@@ -15,6 +15,7 @@ describe('warehouseTypeToSkillKey', () => {
         // No dedicated file — shared.md only.
         [WarehouseTypes.CLICKHOUSE, null],
         [WarehouseTypes.DUCKDB, null],
+        [WarehouseTypes.FABRIC, null],
     ])('maps %s → %s', (warehouseType, expected) => {
         expect(warehouseTypeToSkillKey(warehouseType)).toBe(expected);
     });

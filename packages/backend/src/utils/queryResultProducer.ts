@@ -466,6 +466,16 @@ export const getWarehouseIdentityFingerprint = (
                     credentials.user,
                     credentials.secure ?? false,
                 ];
+            case WarehouseTypes.FABRIC:
+                return [
+                    credentials.host,
+                    credentials.port,
+                    credentials.database,
+                    credentials.schema,
+                    credentials.authenticationType,
+                    credentials.tenantId,
+                    credentials.clientId,
+                ];
             case WarehouseTypes.ATHENA:
                 if (!credentials.assumeRoleArn)
                     return [

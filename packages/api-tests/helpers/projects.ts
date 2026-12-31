@@ -1,4 +1,4 @@
-import { WarehouseTypes } from '@lightdash/common';
+import { FabricAuthenticationType, WarehouseTypes } from '@lightdash/common';
 import fs from 'fs';
 import path from 'path';
 import { ApiClient, Body } from './api-client';
@@ -124,6 +124,30 @@ export function trinoWarehouseConfig(): Record<string, unknown> {
     };
 }
 
+export function hasFabricCredentials(): boolean {
+    return Boolean(
+        process.env.FABRIC_HOST &&
+        process.env.FABRIC_DATABASE &&
+        process.env.FABRIC_TENANT_ID &&
+        process.env.FABRIC_CLIENT_ID &&
+        process.env.FABRIC_CLIENT_SECRET,
+    );
+}
+
+export function fabricWarehouseConfig(): Record<string, unknown> {
+    return {
+        type: WarehouseTypes.FABRIC,
+        host: process.env.FABRIC_HOST,
+        port: Number(process.env.FABRIC_PORT) || 1433,
+        database: process.env.FABRIC_DATABASE,
+        schema: process.env.FABRIC_SCHEMA || 'jaffle',
+        authenticationType: FabricAuthenticationType.SERVICE_PRINCIPAL,
+        tenantId: process.env.FABRIC_TENANT_ID,
+        clientId: process.env.FABRIC_CLIENT_ID,
+        clientSecret: process.env.FABRIC_CLIENT_SECRET,
+    };
+}
+
 export type WarehouseTestEntry = {
     name: string;
     config: Record<string, unknown>;
@@ -135,6 +159,7 @@ const WAREHOUSE_NAMES = [
     'bigquery',
     'databricks',
     'trino',
+    'fabric',
 ] as const;
 
 type WarehouseName = (typeof WAREHOUSE_NAMES)[number];
@@ -148,6 +173,7 @@ const hasWarehouseCredentials: Record<WarehouseName, () => boolean> = {
     bigquery: hasBigqueryCredentials,
     databricks: hasDatabricksCredentials,
     trino: hasTrinoCredentials,
+    fabric: hasFabricCredentials,
 };
 
 /**
@@ -205,6 +231,9 @@ export function getAvailableWarehouseConfigs(
     }
     if (hasTrinoCredentials()) {
         entries.push({ name: 'trino', config: trinoWarehouseConfig() });
+    }
+    if (hasFabricCredentials()) {
+        entries.push({ name: 'fabric', config: fabricWarehouseConfig() });
     }
     return entries;
 }

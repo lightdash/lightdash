@@ -2,6 +2,8 @@ import {
     DimensionType,
     FieldReferenceError,
     FilterGroup,
+    getLimitSql,
+    getSqlDialect,
     isAndFilterGroup,
     isFilterGroup,
     quoteFieldReference,
@@ -176,6 +178,14 @@ export class SqlQueryBuilder {
     }
 
     private limitToSql() {
+        if (getSqlDialect(this.config.adapterType).rowLimit === 'offsetFetch') {
+            // The wrapping SELECT has no ORDER BY of its own
+            return this.limit
+                ? getLimitSql(this.config.adapterType, this.limit, {
+                      hasOrderBy: false,
+                  })
+                : undefined;
+        }
         // If there is this.from.sql then we removed the outer limit/offset from the from clause
         // We need to preserve or apply the appropriate limit
         if (this.from.sql) {

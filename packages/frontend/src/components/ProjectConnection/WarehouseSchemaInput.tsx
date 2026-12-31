@@ -5,6 +5,7 @@ import { BigQuerySchemaInput } from './WarehouseForms/BigQueryForm';
 import { ClickhouseSchemaInput } from './WarehouseForms/ClickhouseForm';
 import { DatabricksSchemaInput } from './WarehouseForms/DatabricksForm';
 import { DuckdbSchemaInput } from './WarehouseForms/DuckdbForm';
+import { FabricSchemaInput } from './WarehouseForms/FabricForm';
 import { PostgresSchemaInput } from './WarehouseForms/PostgresForm';
 import { RedshiftSchemaInput } from './WarehouseForms/RedshiftForm';
 import { SnowflakeSchemaInput } from './WarehouseForms/SnowflakeForm';
@@ -22,6 +23,7 @@ const SCHEMA_HINTS: Record<WarehouseTypes, string> = {
         'The database with your tables, often default.',
     [WarehouseTypes.ATHENA]: 'The Glue database with your tables.',
     [WarehouseTypes.DUCKDB]: 'The schema with your tables, often main.',
+    [WarehouseTypes.FABRIC]: 'The schema with your tables, often dbo.',
 };
 
 const WarehouseSchemaInput: FC<{
@@ -93,6 +95,13 @@ const WarehouseSchemaInput: FC<{
         case WarehouseTypes.DUCKDB:
             return (
                 <DuckdbSchemaInput
+                    disabled={disabled}
+                    description={description}
+                />
+            );
+        case WarehouseTypes.FABRIC:
+            return (
+                <FabricSchemaInput
                     disabled={disabled}
                     description={description}
                 />

@@ -8,6 +8,7 @@ import BigQuery from './Assets/bigquery.svg';
 import ClickHouse from './Assets/clickhouse.svg';
 import Databricks from './Assets/databricks.svg';
 import DuckDB from './Assets/duckdb.svg';
+import Fabric from './Assets/fabric.svg';
 import PostgressLogo from './Assets/postgresql.svg';
 import Redshift from './Assets/redshift.svg';
 import Snowflake from './Assets/snowflake.svg';
@@ -72,6 +73,12 @@ export const WarehouseTypeLabels: WarehouseLabel[] = [
         key: WarehouseTypes.DUCKDB,
         iconType: 'image',
         image: DuckDB,
+    },
+    {
+        label: 'Microsoft Fabric',
+        key: WarehouseTypes.FABRIC,
+        iconType: 'image',
+        image: Fabric,
     },
     {
         label: 'Other',

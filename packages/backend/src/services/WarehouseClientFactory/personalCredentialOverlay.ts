@@ -222,6 +222,21 @@ export const personalCredentialFieldClassification = {
         requireUserCredentials: 'connection',
         allowUserCredentials: 'connection',
     },
+    [WarehouseTypes.FABRIC]: {
+        type: 'connection',
+        host: 'connection',
+        port: 'connection',
+        database: 'connection',
+        schema: 'connection',
+        authenticationType: 'connection',
+        tenantId: 'connection',
+        clientId: 'auth',
+        clientSecret: 'auth',
+        requireUserCredentials: 'connection',
+        startOfWeek: 'connection',
+        dataTimezone: 'connection',
+        timeoutSeconds: 'connection',
+    },
 } as const satisfies {
     [W in NonDuckdbWarehouseType]: Record<keyof CredentialsFor<W>, FieldClass>;
 };
@@ -374,6 +389,7 @@ export const projectPersonalWarehouseCredentials = (
             case WarehouseTypes.TRINO:
             case WarehouseTypes.CLICKHOUSE:
             case WarehouseTypes.DUCKDB:
+            case WarehouseTypes.FABRIC:
                 break;
             default:
                 assertUnreachable(stored, 'Unknown personal credential type');
@@ -525,6 +541,16 @@ const composePersonalWarehouseCredentialsWithoutVersions = (
                 accessKeyId: personal.accessKeyId,
                 secretAccessKey: personal.secretAccessKey,
                 authenticationType: AthenaAuthenticationType.ACCESS_KEY,
+            };
+        case WarehouseTypes.FABRIC:
+            if (connection.type !== personal.type) break;
+            return {
+                ...omitConnectionAuthFields(
+                    connection,
+                    personalCredentialFieldClassification[personal.type],
+                ),
+                clientId: personal.clientId,
+                clientSecret: personal.clientSecret,
             };
         case WarehouseTypes.DUCKDB:
             if (connection.type !== personal.type) break;

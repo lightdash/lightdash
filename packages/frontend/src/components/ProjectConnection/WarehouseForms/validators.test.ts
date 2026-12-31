@@ -15,6 +15,7 @@ import { type ProjectConnectionForm } from '../types';
 import {
     AthenaDefaultValues,
     BigQueryDefaultValues,
+    FabricDefaultValues,
     PostgresDefaultValues,
     RedshiftDefaultValues,
 } from './defaultValues';
@@ -189,6 +190,38 @@ describe('athena web identity validation', () => {
         expect(
             v.webIdentityAudience('lightdash-abc', webIdentity),
         ).toBeUndefined();
+    });
+});
+
+describe('fabric validation', () => {
+    const values = formValues(FabricDefaultValues);
+    const create = createWarehouseValueValidators[WarehouseTypes.FABRIC];
+    const update = warehouseValueValidators[WarehouseTypes.FABRIC];
+
+    it.each([
+        ['host', 'Host'],
+        ['database', 'Database'],
+        ['schema', 'Schema'],
+        ['tenantId', 'Tenant ID'],
+        ['clientId', 'Client ID'],
+        ['clientSecret', 'Client secret'],
+    ] as const)('create form requires %s', (field, label) => {
+        expect(create[field]('', values)).toBe(`${label} is required`);
+        expect(create[field]('value', values)).toBeUndefined();
+    });
+
+    it('update form keeps the saved client secret when it is left empty', () => {
+        expect(update).not.toHaveProperty('clientSecret');
+        expect(update.host('', values)).toBeUndefined();
+    });
+
+    it.each([
+        ['create', create],
+        ['update', update],
+    ] as const)('%s form rejects whitespace in the host', (_form, v) => {
+        expect(
+            v.host('my host.datawarehouse.fabric.microsoft.com', values),
+        ).toBeDefined();
     });
 });
 
