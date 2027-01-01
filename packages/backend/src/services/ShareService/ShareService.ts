@@ -86,7 +86,7 @@ export class ShareService extends BaseService {
 
         const auditedAbility = this.createAuditedAbility(account);
         if (
-            auditedAbility.cannot(
+            auditedAbility.withStoredOwner(shareUrl.organizationUuid).cannot(
                 'view',
                 subject('OrganizationMemberProfile', {
                     organizationUuid: shareUrl.organizationUuid,

@@ -70,6 +70,7 @@ export const AuditResourceSchema = z.object({
     metadata: z.record(z.string(), z.unknown()).optional(),
     organizationUuid: z.string(),
     projectUuid: z.string().optional(),
+    storedOwnerOrganizationUuid: z.string().optional(),
 });
 
 export type AuditResource = z.infer<typeof AuditResourceSchema>;

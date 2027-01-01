@@ -383,6 +383,9 @@ export class OrganizationService extends BaseService {
                     metadata: { userUuid: member.userUuid },
                 }),
             ),
+            organizationMembers.map((member) => ({
+                storedOwnerOrganizationUuid: member.organizationUuid,
+            })),
         );
         let members = organizationMembers.filter(
             (_, index) => accessResults[index],
@@ -496,7 +499,7 @@ export class OrganizationService extends BaseService {
                 memberUuid,
             );
         if (
-            auditedAbility.cannot(
+            auditedAbility.withStoredOwner(member.organizationUuid).cannot(
                 'view',
                 subject('OrganizationMemberProfile', {
                     ...member,
@@ -529,7 +532,7 @@ export class OrganizationService extends BaseService {
             );
 
         if (
-            auditedAbility.cannot(
+            auditedAbility.withStoredOwner(member.organizationUuid).cannot(
                 'view',
                 subject('OrganizationMemberProfile', {
                     ...member,
@@ -964,6 +967,9 @@ export class OrganizationService extends BaseService {
                     },
                 }),
             ),
+            groups.map((group) => ({
+                storedOwnerOrganizationUuid: group.organizationUuid,
+            })),
         );
         const allowedGroups = groups.filter((_, index) => accessResults[index]);
 

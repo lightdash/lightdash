@@ -188,7 +188,7 @@ export const logStoredFileServed = ({
             : {
                   type: 'anonymous',
                   uuid: ANONYMOUS_LINK_ACTOR_UUID,
-                  organizationUuid,
+                  organizationUuid: 'unknown',
               },
         requestContext,
         action: 'view',

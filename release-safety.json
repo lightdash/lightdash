@@ -1,28 +1,14 @@
 {
   "schemaVersion": "2",
-  "version": "3.562.0",
-  "previousVersion": "3.561.0",
-  "releaseDate": "2026-12-24T06:19:22.688Z",
+  "version": "3.563.0",
+  "previousVersion": "3.562.0",
+  "releaseDate": "2026-12-25T06:19:05.914Z",
   "migrations": {
-    "present": true,
-    "count": 1,
-    "coreCount": 1,
+    "present": false,
+    "count": 0,
+    "coreCount": 0,
     "eeCount": 0,
-    "files": [
-      {
-        "name": "20261222190000_create_provisioned_organizations.ts",
-        "edition": "core",
-        "tables": [
-          "organizations",
-          "provisioned_organizations"
-        ],
-        "heaviness": {
-          "locksTable": true,
-          "rewritesTable": false,
-          "scansTable": true
-        }
-      }
-    ]
+    "files": []
   },
   "compatibility": {
     "rollingUpdateSafe": true,

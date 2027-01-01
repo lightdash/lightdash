@@ -369,13 +369,47 @@ const writeAuditEvent = (
     });
 };
 
+export type AuditFailureCategory =
+    | 'type_error'
+    | 'range_error'
+    | 'error'
+    | 'non_error';
+
+export const categoriseAuditFailure = (
+    error: unknown,
+): AuditFailureCategory => {
+    if (error instanceof TypeError) return 'type_error';
+    if (error instanceof RangeError) return 'range_error';
+    if (error instanceof Error) return 'error';
+    return 'non_error';
+};
+
+const reportDeferredAuditWriteFailure = (
+    event: AuditLogEvent,
+    error: unknown,
+): void => {
+    try {
+        winstonLogger.warn('Failed to write audit event', {
+            action: event.action,
+            resourceType: event.resource.type,
+            errorCategory: categoriseAuditFailure(error),
+        });
+    } catch {
+        return;
+    }
+};
+
 export const logAuditEvent = (event: AuditLogEvent): void => {
     if (!winstonLogger.isLevelEnabled('audit')) return;
 
     const ownership = resolveAuditOwnership(event);
     if (ownership instanceof Promise) {
         // The first event for a project waits for its owner to be read.
-        void ownership.then((resolved) => writeAuditEvent(event, resolved));
+        void ownership
+            .then((resolved) => writeAuditEvent(event, resolved))
+            .catch((error: unknown) =>
+                reportDeferredAuditWriteFailure(event, error),
+            );
         return;
     }
     writeAuditEvent(event, ownership);

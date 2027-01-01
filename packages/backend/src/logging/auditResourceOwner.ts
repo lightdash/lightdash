@@ -13,6 +13,8 @@ export type ProjectOrganizationLookup = (
  * Ownership fields that the audit logger derives itself, so they do not
  * depend on the organization the caller put on the resource.
  */
+export type AuditOrganizationRelation = 'same' | 'different' | 'unknown';
+
 export type AuditOwnership = {
     /** Organization that owns `resource.projectUuid`, read from the database. */
     projectOrganizationUuid?: string;
@@ -20,6 +22,7 @@ export type AuditOwnership = {
     crossOrganization?: boolean;
     /** The caller's `resource.organizationUuid` differs from the project's owner. */
     resourceOrganizationMismatch?: boolean;
+    organizationRelation: AuditOrganizationRelation;
 };
 
 const UNKNOWN = 'unknown';
@@ -38,8 +41,24 @@ let projectOrganizationLookup: ProjectOrganizationLookup | undefined;
 const cache = new Map<string, CacheEntry>();
 const pending = new Map<string, Promise<string | undefined>>();
 
-const asUuid = (value: string | undefined): string | undefined =>
-    value !== undefined && UUID_PATTERN.test(value) ? value : undefined;
+export const asUuid = (value: string | undefined): string | undefined =>
+    value !== undefined && UUID_PATTERN.test(value)
+        ? value.toLowerCase()
+        : undefined;
+
+const isDefined = (uuid: string | undefined): uuid is string =>
+    uuid !== undefined;
+
+const getOrganizationRelation = (
+    actorOrganizationUuid: string | undefined,
+    storedOwners: string[],
+): AuditOrganizationRelation => {
+    const owners = new Set(storedOwners);
+    if (actorOrganizationUuid === undefined || owners.size !== 1) {
+        return 'unknown';
+    }
+    return owners.has(actorOrganizationUuid) ? 'same' : 'different';
+};
 
 export const createProjectOrganizationLookup =
     (database: Knex): ProjectOrganizationLookup =>
@@ -127,10 +146,15 @@ export const getAuditOwnership = (
 ): AuditOwnership => {
     const actorOrganizationUuid = asUuid(event.actor.organizationUuid);
     const resourceOrganizationUuid = asUuid(event.resource.organizationUuid);
+    const storedOwners = [
+        asUuid(projectOrganizationUuid),
+        asUuid(event.resource.storedOwnerOrganizationUuid),
+    ].filter(isDefined);
     const knownOrganizations = [
         projectOrganizationUuid,
         resourceOrganizationUuid,
-    ].filter((uuid): uuid is string => uuid !== undefined);
+        asUuid(event.resource.storedOwnerOrganizationUuid),
+    ].filter(isDefined);
 
     return {
         ...(projectOrganizationUuid !== undefined && {
@@ -147,11 +171,16 @@ export const getAuditOwnership = (
                 resourceOrganizationMismatch:
                     projectOrganizationUuid !== resourceOrganizationUuid,
             }),
+        organizationRelation: getOrganizationRelation(
+            actorOrganizationUuid,
+            storedOwners,
+        ),
     };
 };
 
 // A lookup ran. Without an owner the logger cannot confirm that the project
-// belongs to the actor's organization, so it never reports `false`.
+// belongs to the actor's organization, so it never reports `false` unless a
+// stored owner confirms it.
 const withOwner = (
     event: AuditLogEvent,
     projectOrganizationUuid: string | undefined,
@@ -163,7 +192,11 @@ const withOwner = (
     return {
         ...rest,
         projectOrganizationUuid: UNKNOWN,
-        ...(crossOrganization === true && { crossOrganization }),
+        ...((crossOrganization === true ||
+            (crossOrganization === false &&
+                ownership.organizationRelation === 'same')) && {
+            crossOrganization,
+        }),
     };
 };
 
@@ -171,7 +204,8 @@ const withOwner = (
  * Resolves the ownership fields for an audit event. Returns synchronously
  * unless the project's organization has to be read from the database.
  * Never rejects: a failed or slow lookup leaves the owner as "unknown" and
- * omits `crossOrganization` unless the caller's organization already differs.
+ * omits `crossOrganization` unless the caller's organization already differs
+ * or a stored owner confirms the relation.
  */
 export const resolveAuditOwnership = (
     event: AuditLogEvent,

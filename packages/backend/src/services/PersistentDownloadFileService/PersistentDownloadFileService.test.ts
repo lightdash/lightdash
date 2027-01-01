@@ -969,7 +969,7 @@ describe('PersistentDownloadFileService', () => {
                     actor: {
                         type: 'anonymous',
                         uuid: 'anonymous-link',
-                        organizationUuid: 'test-org-uuid',
+                        organizationUuid: 'unknown',
                     },
                     context: {
                         ip: '127.0.0.1',

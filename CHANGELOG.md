@@ -1,3 +1,7 @@
+## [3.563.0] (2026-12-25)
+
+- feat(backend): record the stored owner organization in audit logs
+
 ## [3.562.0] (2026-12-24)
 
 - fix(data-apps): accept inline metrics on joined tables in validation

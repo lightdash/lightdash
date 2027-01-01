@@ -263,7 +263,7 @@ export class GroupsService extends BaseService {
         const auditedAbility = this.createAuditedAbility(user);
         const group = await this.groupsModel.getGroup(member.groupUuid);
         if (
-            auditedAbility.cannot(
+            auditedAbility.withStoredOwner(group.organizationUuid).cannot(
                 'update',
                 subject('Group', {
                     organizationUuid: group.organizationUuid,
@@ -326,7 +326,7 @@ export class GroupsService extends BaseService {
         const auditedAbility = this.createAuditedAbility(user);
         const group = await this.groupsModel.getGroup(member.groupUuid);
         if (
-            auditedAbility.cannot(
+            auditedAbility.withStoredOwner(group.organizationUuid).cannot(
                 'update',
                 subject('Group', {
                     organizationUuid: group.organizationUuid,
@@ -383,7 +383,7 @@ export class GroupsService extends BaseService {
         const auditedAbility = this.createAuditedAbility(user);
         const group = await this.groupsModel.getGroup(groupUuid);
         if (
-            auditedAbility.cannot(
+            auditedAbility.withStoredOwner(group.organizationUuid).cannot(
                 'delete',
                 subject('Group', {
                     organizationUuid: group.organizationUuid,
@@ -429,7 +429,7 @@ export class GroupsService extends BaseService {
 
         const auditedAbility = this.createAuditedAbility(user);
         if (
-            auditedAbility.cannot(
+            auditedAbility.withStoredOwner(group.organizationUuid).cannot(
                 'view',
                 subject('Group', {
                     organizationUuid: group.organizationUuid,
@@ -461,7 +461,7 @@ export class GroupsService extends BaseService {
         const auditedAbility = this.createAuditedAbility(user);
         const group = await this.groupsModel.getGroup(groupUuid);
         if (
-            auditedAbility.cannot(
+            auditedAbility.withStoredOwner(group.organizationUuid).cannot(
                 'update',
                 subject('Group', {
                     organizationUuid: group.organizationUuid,
@@ -514,7 +514,7 @@ export class GroupsService extends BaseService {
         const auditedAbility = this.createAuditedAbility(user);
         const group = await this.groupsModel.getGroupWithMembers(groupUuid);
         if (
-            auditedAbility.cannot(
+            auditedAbility.withStoredOwner(group.organizationUuid).cannot(
                 'view',
                 subject('Group', {
                     organizationUuid: group.organizationUuid,
@@ -548,7 +548,7 @@ export class GroupsService extends BaseService {
         const project = await this.projectModel.get(projectUuid);
 
         if (
-            auditedAbility.cannot(
+            auditedAbility.withStoredOwner(group.organizationUuid).cannot(
                 'update',
                 subject('Group', {
                     organizationUuid: group.organizationUuid,
@@ -563,7 +563,7 @@ export class GroupsService extends BaseService {
         }
 
         if (
-            auditedAbility.cannot(
+            auditedAbility.withStoredOwner(project.organizationUuid).cannot(
                 'update',
                 subject('Project', {
                     organizationUuid: project.organizationUuid,
@@ -611,7 +611,7 @@ export class GroupsService extends BaseService {
         const project = await this.projectModel.get(projectUuid);
 
         if (
-            auditedAbility.cannot(
+            auditedAbility.withStoredOwner(group.organizationUuid).cannot(
                 'update',
                 subject('Group', {
                     organizationUuid: group.organizationUuid,
@@ -626,7 +626,7 @@ export class GroupsService extends BaseService {
         }
 
         if (
-            auditedAbility.cannot(
+            auditedAbility.withStoredOwner(project.organizationUuid).cannot(
                 'update',
                 subject('Project', {
                     organizationUuid: project.organizationUuid,

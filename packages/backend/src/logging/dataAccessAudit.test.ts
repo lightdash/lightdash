@@ -253,7 +253,7 @@ describe('data access audit', () => {
                 actor: {
                     type: 'anonymous',
                     uuid: 'anonymous-link',
-                    organizationUuid: 'org-uuid',
+                    organizationUuid: 'unknown',
                 },
                 context: {
                     ip: requestContext.ip,

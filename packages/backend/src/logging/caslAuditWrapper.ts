@@ -19,6 +19,7 @@ import {
     type AuditStatusType,
     type CallStackEntry,
 } from './auditLog';
+import { asUuid } from './auditResourceOwner';
 import Logger from './logger';
 
 export type AuditLogger = (event: AuditLogEvent) => void;
@@ -57,6 +58,10 @@ type AuditableBulkCaslSubject = AuditableCaslSubjectObject & {
     metadata: Record<string, unknown>;
 };
 
+export type AuditProvenance = {
+    storedOwnerOrganizationUuid?: string;
+};
+
 type AuditHelperArgs = {
     actor: AuditActor;
     action: string;
@@ -73,6 +78,18 @@ type BulkAuditGroup = {
     allowed: boolean;
     reason?: string;
     resources: AuditResource[];
+};
+
+const withStoredOwner = (
+    resource: AuditResource,
+    provenance: AuditProvenance | undefined,
+): AuditResource => {
+    const storedOwnerOrganizationUuid = asUuid(
+        provenance?.storedOwnerOrganizationUuid,
+    );
+    return storedOwnerOrganizationUuid === undefined
+        ? resource
+        : { ...resource, storedOwnerOrganizationUuid };
 };
 
 /**
@@ -373,7 +390,11 @@ export class CaslAuditWrapper<T extends Ability> {
         };
     }
 
-    can(action: string, subject: AuditableCaslSubject): boolean {
+    private check(
+        action: string,
+        subject: AuditableCaslSubject,
+        provenance: AuditProvenance | undefined,
+    ): boolean {
         const { allowed, rule } = this.evaluate(action, subject);
         if (!this.auditEnabled) return allowed;
 
@@ -382,7 +403,10 @@ export class CaslAuditWrapper<T extends Ability> {
                 actor: this.actor,
                 action,
                 subject,
-                resource: this.createAuditedResource(action, subject, allowed),
+                resource: withStoredOwner(
+                    this.createAuditedResource(action, subject, allowed),
+                    provenance,
+                ),
                 ip: this.ip,
                 userAgent: this.userAgent,
                 requestId: this.requestId,
@@ -395,25 +419,50 @@ export class CaslAuditWrapper<T extends Ability> {
         return allowed;
     }
 
+    can(action: string, subject: AuditableCaslSubject): boolean {
+        return this.check(action, subject, undefined);
+    }
+
     cannot(action: string, subject: AuditableCaslSubject): boolean {
         return !this.can(action, subject);
     }
 
-    canBulk(action: string, subjects: AuditableBulkCaslSubject[]): boolean[] {
+    withStoredOwner(
+        storedOwnerOrganizationUuid: string | null | undefined,
+    ): Pick<CaslAuditWrapper<T>, 'can' | 'cannot'> {
+        const provenance = {
+            storedOwnerOrganizationUuid:
+                storedOwnerOrganizationUuid ?? undefined,
+        };
+        return {
+            can: (action, subject) => this.check(action, subject, provenance),
+            cannot: (action, subject) =>
+                !this.check(action, subject, provenance),
+        };
+    }
+
+    canBulk(
+        action: string,
+        subjects: AuditableBulkCaslSubject[],
+        provenance?: ReadonlyArray<AuditProvenance | undefined>,
+    ): boolean[] {
         const groups = new Map<
             CaslRule<Abilities, unknown> | null,
             Map<string, BulkAuditGroup>
         >();
-        const results = subjects.map((subject) => {
+        const results = subjects.map((subject, index) => {
             const { allowed, rule } = this.evaluate(action, subject);
 
             if (this.auditEnabled) {
-                const resource = this.createAuditedResource(
-                    action,
-                    subject,
-                    allowed,
+                const resource = withStoredOwner(
+                    this.createAuditedResource(action, subject, allowed),
+                    provenance?.[index],
                 );
-                const scopeKey = `${resource.type}\0${resource.organizationUuid}`;
+                const storedOwnerScope =
+                    resource.storedOwnerOrganizationUuid === undefined
+                        ? ''
+                        : `${resource.storedOwnerOrganizationUuid.toLowerCase()}\0${resource.projectUuid ?? ''}`;
+                const scopeKey = `${resource.type}\0${resource.organizationUuid}\0${storedOwnerScope}`;
                 const ruleGroups = groups.get(rule);
                 const group = ruleGroups?.get(scopeKey);
                 if (group) {
@@ -444,21 +493,28 @@ export class CaslAuditWrapper<T extends Ability> {
                 )
                     ? firstResource.projectUuid
                     : undefined;
+                const groupSubject: AuditableCaslSubjectObject = {
+                    __caslSubjectType__: firstResource.type as CaslSubjectNames,
+                    organizationUuid: firstResource.organizationUuid,
+                    projectUuid,
+                    metadata: {
+                        resources: resources.map(
+                            ({ metadata }) => metadata ?? {},
+                        ),
+                    },
+                };
                 this.logAbilityCheck(
                     {
                         actor: this.actor,
                         action,
-                        subject: {
-                            __caslSubjectType__:
-                                firstResource.type as CaslSubjectNames,
-                            organizationUuid: firstResource.organizationUuid,
-                            projectUuid,
-                            metadata: {
-                                resources: resources.map(
-                                    ({ metadata }) => metadata ?? {},
-                                ),
+                        subject: groupSubject,
+                        resource: withStoredOwner(
+                            createResourceFromSubject(groupSubject),
+                            {
+                                storedOwnerOrganizationUuid:
+                                    firstResource.storedOwnerOrganizationUuid,
                             },
-                        },
+                        ),
                         ip: this.ip,
                         userAgent: this.userAgent,
                         requestId: this.requestId,

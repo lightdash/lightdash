@@ -885,13 +885,15 @@ export class UserService extends BaseService {
             // We assume only one org per user
 
             if (
-                auditedAbility.cannot(
-                    'delete',
-                    subject('OrganizationMemberProfile', {
-                        organizationUuid: userToDelete.organizationUuid,
-                        metadata: { userUuid: userUuidToDelete },
-                    }),
-                )
+                auditedAbility
+                    .withStoredOwner(userToDelete.organizationUuid)
+                    .cannot(
+                        'delete',
+                        subject('OrganizationMemberProfile', {
+                            organizationUuid: userToDelete.organizationUuid,
+                            metadata: { userUuid: userUuidToDelete },
+                        }),
+                    )
             ) {
                 throw new ForbiddenError();
             }
@@ -6262,7 +6264,7 @@ export class UserService extends BaseService {
         // Check permissions using CASL (includes org match and isActive)
         const auditedAbility = this.createAuditedAbility(adminUser);
         if (
-            auditedAbility.cannot(
+            auditedAbility.withStoredOwner(targetUser.organizationUuid).cannot(
                 'impersonate',
                 subject('User', {
                     organizationUuid: targetUser.organizationUuid!,

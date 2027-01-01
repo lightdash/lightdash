@@ -252,7 +252,7 @@ export class RolesService extends BaseService {
         }
 
         if (
-            auditedAbility.cannot(
+            auditedAbility.withStoredOwner(role.organizationUuid).cannot(
                 'manage',
                 subject('Organization', {
                     organizationUuid: role.organizationUuid,

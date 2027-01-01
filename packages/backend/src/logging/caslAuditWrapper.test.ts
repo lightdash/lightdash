@@ -1018,3 +1018,194 @@ describe('CaslAuditWrapper', () => {
         });
     });
 });
+
+describe('CaslAuditWrapper stored owner provenance', () => {
+    const actorOrg = '11111111-1111-4111-8111-111111111111';
+    const otherOrg = '22222222-2222-4222-8222-222222222222';
+    const user: AuditableUser = {
+        userUuid: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        email: 'ada@example.com',
+        firstName: 'Ada',
+        lastName: 'Example',
+        organizationUuid: actorOrg,
+        role: OrganizationMemberRole.EDITOR,
+    };
+    const ability = () =>
+        defineAbility((can, cannot) => {
+            can('view', 'Group', { organizationUuid: actorOrg });
+            can('update', 'Group', { organizationUuid: actorOrg });
+            cannot('update', 'Group', { isProtected: true }).because(
+                'Protected group',
+            );
+            can('view', 'Organization');
+            can('view', 'Space', { storedOwnerOrganizationUuid: otherOrg });
+        });
+    const wrapper = (auditEnabled: boolean, logger = vi.fn()) =>
+        new CaslAuditWrapper(
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            ability() as any,
+            user,
+            { auditLogger: logger as AuditLogger, auditEnabled },
+        );
+    const subjects = [
+        subject('Group', { organizationUuid: actorOrg }),
+        subject('Group', { organizationUuid: otherOrg }),
+        subject('Group', { organizationUuid: actorOrg, isProtected: true }),
+        subject('Space', { organizationUuid: actorOrg }),
+        subject('Space', { organizationUuid: otherOrg }),
+    ] as unknown as (ForcedSubject<CaslSubjectNames> & {
+        organizationUuid: string;
+        metadata: Record<string, unknown>;
+    })[];
+    const storedOwners = [undefined, null, actorOrg, otherOrg, 'unknown'];
+    const actions = ['view', 'update', 'delete'];
+
+    it.each([true, false])(
+        'returns the same decisions with and without a stored owner (audit enabled: %s)',
+        (auditEnabled) => {
+            actions.forEach((action) => {
+                subjects.forEach((target) => {
+                    const expected = wrapper(auditEnabled).can(action, target);
+                    storedOwners.forEach((storedOwner) => {
+                        const view =
+                            wrapper(auditEnabled).withStoredOwner(storedOwner);
+                        expect(view.can(action, target)).toBe(expected);
+                        expect(view.cannot(action, target)).toBe(!expected);
+                    });
+                });
+                const expectedBulk = wrapper(auditEnabled).canBulk(
+                    action,
+                    subjects,
+                );
+                storedOwners.forEach((storedOwner) => {
+                    expect(
+                        wrapper(auditEnabled).canBulk(
+                            action,
+                            subjects,
+                            subjects.map(() => ({
+                                storedOwnerOrganizationUuid:
+                                    storedOwner ?? undefined,
+                            })),
+                        ),
+                    ).toEqual(expectedBulk);
+                });
+            });
+        },
+    );
+
+    it('never lets the stored owner reach the permission rules', () => {
+        const target = subject('Space', {
+            organizationUuid: actorOrg,
+        }) as unknown as ForcedSubject<CaslSubjectNames> & {
+            organizationUuid: string;
+        };
+        expect(
+            wrapper(true).withStoredOwner(otherOrg).can('view', target),
+        ).toBe(false);
+        expect(target).not.toHaveProperty('storedOwnerOrganizationUuid');
+    });
+
+    it('records a stored owner only when it is an organization identifier', () => {
+        const logger = vi.fn();
+        const audited = wrapper(true, logger);
+        const target = subjects[0];
+        audited.withStoredOwner(actorOrg).can('view', target);
+        audited.withStoredOwner('unknown').can('view', target);
+        audited.can('view', target);
+
+        expect(
+            logger.mock.calls.map(
+                ([event]) => event.resource.storedOwnerOrganizationUuid,
+            ),
+        ).toEqual([actorOrg, undefined, undefined]);
+        expect(logger.mock.calls[2][0].resource).not.toHaveProperty(
+            'storedOwnerOrganizationUuid',
+        );
+    });
+
+    it('separates bulk resources whose stored owners differ or are absent', () => {
+        const logger = vi.fn();
+        const group = (uuid: string) =>
+            subject('Group', {
+                organizationUuid: actorOrg,
+                metadata: { groupUuid: uuid },
+            }) as unknown as (typeof subjects)[number];
+
+        wrapper(true, logger).canBulk(
+            'view',
+            [group('g1'), group('g2')],
+            [
+                { storedOwnerOrganizationUuid: actorOrg },
+                { storedOwnerOrganizationUuid: actorOrg },
+            ],
+        );
+        wrapper(true, logger).canBulk(
+            'view',
+            [group('g1'), group('g2')],
+            [
+                { storedOwnerOrganizationUuid: actorOrg },
+                { storedOwnerOrganizationUuid: otherOrg },
+            ],
+        );
+        wrapper(true, logger).canBulk(
+            'view',
+            [group('g1'), group('g2')],
+            [{ storedOwnerOrganizationUuid: actorOrg }, undefined],
+        );
+
+        expect(
+            logger.mock.calls.map(([event]) => ({
+                storedOwner: event.resource.storedOwnerOrganizationUuid,
+                resources: event.resource.metadata?.resources,
+            })),
+        ).toEqual([
+            {
+                storedOwner: actorOrg,
+                resources: [{ groupUuid: 'g1' }, { groupUuid: 'g2' }],
+            },
+            { storedOwner: actorOrg, resources: [{ groupUuid: 'g1' }] },
+            { storedOwner: otherOrg, resources: [{ groupUuid: 'g2' }] },
+            { storedOwner: actorOrg, resources: [{ groupUuid: 'g1' }] },
+            { storedOwner: undefined, resources: [{ groupUuid: 'g2' }] },
+        ]);
+    });
+});
+
+describe('CaslAuditWrapper bulk stored owner spelling', () => {
+    it('treats case-variant spellings of one stored owner as shared', () => {
+        const actorOrg = 'abcdef01-aaaa-4bbb-8ccc-dddddddddddd';
+        const logger = vi.fn();
+        const wrapper = new CaslAuditWrapper(
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
+            defineAbility((can) => can('view', 'Group')) as any,
+            {
+                userUuid: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+                organizationUuid: actorOrg,
+                role: OrganizationMemberRole.EDITOR,
+            } as AuditableUser,
+            { auditLogger: logger as AuditLogger },
+        );
+        const group = (uuid: string) =>
+            subject('Group', {
+                organizationUuid: actorOrg,
+                metadata: { groupUuid: uuid },
+            }) as unknown as ForcedSubject<CaslSubjectNames> & {
+                organizationUuid: string;
+                metadata: Record<string, unknown>;
+            };
+
+        wrapper.canBulk(
+            'view',
+            [group('g1'), group('g2')],
+            [
+                { storedOwnerOrganizationUuid: actorOrg },
+                { storedOwnerOrganizationUuid: actorOrg.toUpperCase() },
+            ],
+        );
+
+        expect(logger).toHaveBeenCalledTimes(1);
+        expect(
+            logger.mock.calls[0][0].resource.storedOwnerOrganizationUuid,
+        ).toBe(actorOrg);
+    });
+});
